@@ -35,7 +35,7 @@ app.post('/submit', async (req, res) => {
     }
 });
 
-app.get('/get', async (req, res) => {
+app.get('/types', async (req, res) => {
     try {
         const [rows] = await pool.query('SELECT DISTINCT type FROM jokes');
         res.json(rows.map(row => row.type));

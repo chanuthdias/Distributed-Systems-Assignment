@@ -14,7 +14,7 @@ const pool = mysql.createPool({
     connectionLimit: 10,
 });
 
-app.get('/jokes', async (req, res) => {
+app.get('/joke/:type', async (req, res) => {
     const { type } = req.params;
     try {
         const [rows] = await pool.query(
