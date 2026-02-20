@@ -14,10 +14,10 @@ yarn-error.log*
 .env.*
 
 # Docker
-docker-compose.override.yml
-docker-compose.local.yml
-docker-compose.dev.yml
-docker-compose.yml
+compose.override.yml
+compose.local.yml
+compose.dev.yml
+compose.yml
 *.dockerignore
 
 # Database
