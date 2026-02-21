@@ -2,8 +2,10 @@ require('dotenv').config({ path: '../.env' });
 
 const express = require('express');
 const mysql = require('mysql2/promise');
+const cors = require('cors');
 
 const app = express();
+app.use(cors());
 const PORT = process.env.PORT_JOKE || 3000;
 
 let pool;
@@ -99,7 +101,11 @@ app.get('/joke/:type', async (req, res) => {
         }
 
         res.json({
-            joke: rows[0],
+            joke: {
+                setup: rows[0].setup,
+                punchline: rows[0].punchline,
+                type: type
+            },
             fetchedAt: new Date().toISOString(),
             totalJokes: rows.length
         });
@@ -134,14 +140,14 @@ app.get('/types', async (req, res) => {
     }
 
     try {
-        const [rows] = await pool.query('SELECT DISTINCT type FROM jokes ORDER BY type');
+        const [rows] = await pool.query('SELECT DISTINCT type FROM jokes');
         res.json({
             types: rows.map(row => row.type),
             count: rows.length,
             fetchedAt: new Date().toISOString()
         });
     } catch (error) {
-        console.error('Error fetching types:', error);
+        console.error('Error fetching types:', error.message);
 
         if (error.code === 'ECONNREFUSED' || error.code === 'PROTOCOL_CONNECTION_LOST') {
             isDbConnected = false;

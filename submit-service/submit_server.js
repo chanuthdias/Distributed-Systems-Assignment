@@ -3,18 +3,35 @@ require('dotenv').config({ path: '../.env' });
 const express = require('express');
 const app = express();
 const amqp = require('amqplib');
+const cors = require('cors');
+const fetch = require('node-fetch');
+const mysql = require('mysql2/promise');
+const fs = require('fs');
+const axios = require('axios');
+
+const CACHE_PATH = '/cache/types.json';
 
 app.use(express.json());
+app.use(cors());
 
 const PORT = process.env.PORT_SUBMIT || 3200;
 
-
+// MySQL connection pool
+const pool = mysql.createPool({
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    waitForConnections: true,
+    connectionLimit: 10,
+    queueLimit: 0
+});
 
 let channel;
 let isRabbitMQConnected = false;
 let connection;
 
-// Initialize RabbitMQ connection with retry logic
+// ---------------- RabbitMQ Initialization ----------------
 async function initializeRabbitMQ() {
     const maxRetries = 5;
     let retryCount = 0;
@@ -32,16 +49,11 @@ async function initializeRabbitMQ() {
             });
 
             channel = await connection.createChannel();
-
-            // Assert a durable queue
-            await channel.assertQueue(process.env.RABBITMQ_QUEUE, {
-                durable: true  // Queue survives RabbitMQ restart
-            });
+            await channel.assertQueue(process.env.RABBITMQ_QUEUE, { durable: true });
 
             isRabbitMQConnected = true;
             console.log('Connected to RabbitMQ and queue asserted');
 
-            // Handle connection close
             connection.on('close', () => {
                 console.log('RabbitMQ connection closed, attempting to reconnect...');
                 isRabbitMQConnected = false;
@@ -54,15 +66,11 @@ async function initializeRabbitMQ() {
             });
 
             return;
-
         } catch (error) {
             retryCount++;
             console.error(`RabbitMQ connection failed (attempt ${retryCount}/${maxRetries}):`, error.message);
-
-            if (retryCount < maxRetries) {
-                console.log(`Retrying in 5 seconds...`);
-                await new Promise(resolve => setTimeout(resolve, 5000));
-            } else {
+            if (retryCount < maxRetries) await new Promise(r => setTimeout(r, 5000));
+            else {
                 console.error('Max retries reached. Starting service without RabbitMQ connection.');
                 isRabbitMQConnected = false;
             }
@@ -70,215 +78,191 @@ async function initializeRabbitMQ() {
     }
 }
 
-// Health check endpoint
-app.get('/health', (req, res) => {
+// ---------------- Health Check ----------------
+app.get('/health', async (req, res) => {
     const health = {
         service: 'submit-service',
         status: 'running',
         port: PORT,
         timestamp: new Date().toISOString(),
         rabbitmq: isRabbitMQConnected ? 'connected' : 'disconnected',
-        queue: process.env.RABBITMQ_QUEUE
+        queue: process.env.RABBITMQ_QUEUE,
+        uptime: process.uptime(),
+        memoryUsage: process.memoryUsage().rss
     };
     res.json(health);
 });
 
-// Submit a joke (now publishes to RabbitMQ)
+// ---------------- Submit Joke ----------------
 app.post('/submit', async (req, res) => {
-    const { setup, punchline, type } = req.body;
-
-    if (!setup || !punchline || !type) {
-        return res.status(400).json({
-            error: 'Missing fields',
-            required: ['setup', 'punchline', 'type'],
-            received: { setup, punchline, type }
-        });
-    }
-
-    if (setup.length > 300 || punchline.length > 300) {
-        return res.status(400).json({
-            error: 'Setup and punchline must be 300 characters or less'
-        });
-    }
-
-    if (!isRabbitMQConnected) {
-        return res.status(503).json({
-            error: 'Service temporarily unavailable',
-            message: 'RabbitMQ connection not established',
-            suggestion: 'Try again in a few moments'
-        });
-    }
-
     try {
+        const { setup, punchline, type } = req.body;
+        const cleanedSetup = setup?.trim();
+        const cleanedPunchline = punchline?.trim();
+        const cleanedType = type?.trim();
+
+        // Validate required fields
+        if (!cleanedSetup || !cleanedPunchline || !cleanedType) {
+            return res.status(400).json({
+                error: 'Missing fields. All fields are required',
+                required: ['setup', 'punchline', 'type'],
+                received: { setup, punchline, type }
+            });
+        }
+
+        // Length limits
+        if (cleanedSetup.length > 300 || cleanedPunchline.length > 300) {
+            return res.status(400).json({ error: 'Setup and punchline must be 300 characters or less' });
+        }
+
+        if (cleanedType.length < 3 || cleanedType.length > 50) {
+            return res.status(400).json({ error: 'Type must be between 3-50 characters', received: { type } });
+        }
+
+        // Alphanumeric validation
+        const alphaNumRegex = /^[a-zA-Z0-9 !?]+$/;
+        if (!alphaNumRegex.test(cleanedSetup) || !alphaNumRegex.test(cleanedPunchline) || !alphaNumRegex.test(cleanedType)) {
+            return res.status(400).json({ error: 'Setup, Punchline and Type must contain only letters, numbers, and spaces' });
+        }
+
+        // Check for duplicates in DB
+        const [existing] = await pool.query(
+            'SELECT id FROM jokes WHERE setup = ? AND punchline = ? AND type = ?',
+            [cleanedSetup, cleanedPunchline, cleanedType]
+        );
+
+        if (existing.length > 0) {
+            return res.status(409).json({ error: 'This joke already exists' });
+        }
+
+        // Check RabbitMQ connection
+        if (!isRabbitMQConnected) {
+            return res.status(503).json({
+                error: 'Service temporarily unavailable',
+                message: 'RabbitMQ connection not established',
+                suggestion: 'Try again in a few moments'
+            });
+        }
+
+        // Publish to RabbitMQ
         const jokeMessage = {
-            setup: setup.trim(),
-            punchline: punchline.trim(),
-            type: type.trim(),
+            setup: cleanedSetup,
+            punchline: cleanedPunchline,
+            type: cleanedType,
             submittedAt: new Date().toISOString(),
             messageId: Date.now().toString() + Math.random().toString(36).substr(2, 9)
         };
 
-        // Publish to RabbitMQ with persistent flag
         const messageBuffer = Buffer.from(JSON.stringify(jokeMessage));
-        const published = channel.sendToQueue(
-            process.env.RABBITMQ_QUEUE,
-            messageBuffer,
-            { persistent: true }  // Message survives RabbitMQ restart
-        );
+        const published = channel.sendToQueue(process.env.RABBITMQ_QUEUE, messageBuffer, { persistent: true });
 
         if (published) {
             console.log(`Published joke to queue: ${jokeMessage.setup.substring(0, 50)}...`);
-
-            res.status(202).json({  // 202 Accepted (processing, not completed)
+            return res.status(202).json({
                 message: 'Joke submitted for processing',
                 status: 'queued',
-                joke: {
-                    setup: jokeMessage.setup,
-                    punchline: jokeMessage.punchline,
-                    type: jokeMessage.type
-                },
+                joke: jokeMessage,
                 queue: process.env.RABBITMQ_QUEUE,
                 submittedAt: jokeMessage.submittedAt
             });
         } else {
-            res.status(503).json({
-                error: 'Message could not be published',
-                message: 'Queue might be full or channel closed'
-            });
+            return res.status(503).json({ error: 'Message could not be published', message: 'Queue might be full or channel closed' });
         }
 
     } catch (error) {
-        console.error('Error publishing to RabbitMQ:', error);
-
-        if (error.code === 'ECONNREFUSED' || error.message.includes('Connection')) {
-            isRabbitMQConnected = false;
-            return res.status(503).json({
-                error: 'RabbitMQ connection lost',
-                message: 'Service will attempt to reconnect'
-            });
-        }
-
-        res.status(500).json({
-            error: 'Message broker error',
-            details: error.message
-        });
+        console.error('Error in /submit:', error);
+        res.status(500).json({ error: 'Server error', details: error.message });
     }
 });
 
-// Get types (now reads from local cache or returns error)
-// Add at top with other variables
+// ---------------- Types & Cache ----------------
 let cachedTypes = [];
 let typesLastUpdated = null;
 
-// Update /types endpoint in submit-service
 app.get('/types', async (req, res) => {
-    // Return cached types if available and recent (less than 5 minutes old)
-    if (cachedTypes.length > 0 && typesLastUpdated &&
-        (Date.now() - new Date(typesLastUpdated).getTime() < 300000)) {
-        return res.json({
-            types: cachedTypes,
-            source: 'cache',
-            cachedAt: typesLastUpdated,
-            count: cachedTypes.length,
-            message: 'From cache (joke-service might be unavailable)'
-        });
-    }
+    console.log('GET /types requested');
 
-    // Try to get fresh types from joke-service
     try {
-        const jokeServiceUrl = `http://joke-service:3000/types`;
-        const response = await fetch(jokeServiceUrl, { timeout: 5000 });
+        // Attempt fetch from joke-service (network first)
+        const response = await axios.get('http://joke-service:3000/types', {
+            timeout: 3000
+        });
 
-        if (response.ok) {
-            const data = await response.json();
-            cachedTypes = data.types || [];
-            typesLastUpdated = new Date().toISOString();
+        const typesData = response.data.types || [];
+
+        // Save to persistent cache file
+        fs.writeFileSync(CACHE_PATH, JSON.stringify(typesData, null, 2));
+
+        console.log(`Types cache refreshed at ${new Date().toISOString()}`);
+
+        return res.json({
+            types: typesData,
+            source: 'joke-service',
+            refreshedAt: new Date().toISOString(),
+            count: typesData.length
+        });
+
+    } catch (error) {
+
+        console.log('Joke-service unreachable. Attempting cache fallback...');
+
+        // Fallback to cache
+        if (fs.existsSync(CACHE_PATH)) {
+            const cachedTypes = JSON.parse(
+                fs.readFileSync(CACHE_PATH, 'utf8')
+            );
+
+            console.log('Using cached types – joke-service unreachable');
 
             return res.json({
                 types: cachedTypes,
-                source: 'joke-service',
-                fetchedAt: typesLastUpdated,
+                source: 'cache',
+                cachedAt: new Date().toISOString(),
                 count: cachedTypes.length
             });
         }
-    } catch (error) {
-        console.log('Joke-service unavailable, using cache or empty:', error.message);
-    }
 
-    // Fallback to cache or empty array
-    if (cachedTypes.length > 0) {
-        res.json({
-            types: cachedTypes,
-            source: 'stale-cache',
-            cachedAt: typesLastUpdated,
-            count: cachedTypes.length,
-            warning: 'Joke-service unavailable, showing stale cache'
-        });
-    } else {
-        res.json({
+        console.log('No cache file found – returning empty list');
+
+        return res.json({
             types: [],
             source: 'none',
-            warning: 'No types available - joke-service is down and no cache exists'
+            warning: 'No cache and joke-service unavailable',
+            count: 0
         });
     }
 });
 
-// Add a manual cache update endpoint
 app.post('/cache/update-types', async (req, res) => {
     try {
-        const jokeServiceUrl = `http://joke-service:3000/types`;
-        const response = await fetch(jokeServiceUrl, { timeout: 5000 });
-
+        const response = await fetch(`http://joke-service:3000/types`);
         if (response.ok) {
             const data = await response.json();
             cachedTypes = data.types || [];
             typesLastUpdated = new Date().toISOString();
-
-            res.json({
-                success: true,
-                message: 'Types cache updated',
-                count: cachedTypes.length,
-                updatedAt: typesLastUpdated
-            });
-        } else {
-            res.status(503).json({
-                success: false,
-                message: 'Failed to fetch types from joke-service'
-            });
+            return res.json({ success: true, message: 'Types cache updated', count: cachedTypes.length, updatedAt: typesLastUpdated });
         }
+        res.status(503).json({ success: false, message: 'Failed to fetch types from joke-service' });
     } catch (error) {
-        res.status(503).json({
-            success: false,
-            message: 'Joke-service unavailable',
-            error: error.message
-        });
+        res.status(503).json({ success: false, message: 'Joke-service unavailable', error: error.message });
     }
 });
 
-// Reconnection endpoint
+// ---------------- Manual RabbitMQ Reconnect ----------------
 app.post('/reconnect', async (req, res) => {
     console.log('Manual RabbitMQ reconnection attempt triggered');
     try {
-        if (connection) {
-            await connection.close();
-        }
+        if (connection) await connection.close();
         await initializeRabbitMQ();
-        res.json({
-            success: isRabbitMQConnected,
-            message: isRabbitMQConnected ? 'Reconnected successfully' : 'Reconnection failed'
-        });
+        res.json({ success: isRabbitMQConnected, message: isRabbitMQConnected ? 'Reconnected successfully' : 'Reconnection failed' });
     } catch (error) {
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+        res.status(500).json({ success: false, error: error.message });
     }
 });
 
-// Start the service
+// ---------------- Start Server ----------------
 async function startService() {
     await initializeRabbitMQ();
-
     app.listen(PORT, () => {
         console.log(`Submit service running on port ${PORT}`);
         console.log(`RabbitMQ: ${isRabbitMQConnected ? 'Connected' : 'Disconnected'}`);

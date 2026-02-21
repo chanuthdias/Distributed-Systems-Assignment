@@ -164,7 +164,7 @@ async function processJokeMessage(joke) {
             'INSERT INTO jokes (setup, punchline, type) VALUES (?, ?, ?)',
             [joke.setup, joke.punchline, joke.type]
         );
-
+        
         return {
             inserted: true,
             id: result.insertId,

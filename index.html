@@ -1,574 +1,123 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Joke Factory</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
-            color: #333;
-            line-height: 1.6;
-            min-height: 100vh;
-            padding: 20px;
-        }
-
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-        }
-
-        header {
-            text-align: center;
-            margin-bottom: 30px;
-            padding: 25px;
-            background: white;
-            border-radius: 15px;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-        }
-
-        h1 {
-            color: #4361ee;
-            font-size: 2.5rem;
-            margin-bottom: 10px;
-        }
-
-        .tagline {
-            color: #6c757d;
-            margin-bottom: 20px;
-        }
-
-        .cards {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 25px;
-        }
-
-        .card {
-            background: white;
-            border-radius: 15px;
-            padding: 25px;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-        }
-
-        .card-header {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-            margin-bottom: 20px;
-            padding-bottom: 15px;
-            border-bottom: 2px solid #e9ecef;
-        }
-
-        .card-icon {
-            width: 50px;
-            height: 50px;
-            background: #4361ee;
-            color: white;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-        }
-
-        .card-title {
-            font-size: 1.4rem;
-            color: #212529;
-        }
-
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        label {
-            display: block;
-            margin-bottom: 8px;
-            font-weight: 600;
-        }
-
-        select,
-        textarea {
-            width: 100%;
-            padding: 12px 15px;
-            border: 2px solid #e9ecef;
-            border-radius: 8px;
-            font-size: 1rem;
-            transition: border-color 0.3s;
-        }
-
-        select:focus,
-        textarea:focus {
-            outline: none;
-            border-color: #4361ee;
-        }
-
-        textarea {
-            min-height: 100px;
-            resize: vertical;
-        }
-
-        .btn {
-            width: 100%;
-            padding: 12px 24px;
-            background: #4361ee;
-            color: white;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-        }
-
-        .btn:hover {
-            background: #3f37c9;
-            transform: translateY(-2px);
-        }
-
-        .btn-success {
-            background: #4ade80;
-        }
-
-        .btn-success:hover {
-            background: #22c55e;
-        }
-
-        .result-box {
-            margin-top: 20px;
-            padding: 15px;
-            border-radius: 8px;
-            background: #f8f9fa;
-        }
-
-        .result-box.success {
-            background: rgba(74, 222, 128, 0.1);
-            border-left: 4px solid #4ade80;
-        }
-
-        .result-box.error {
-            background: rgba(239, 68, 68, 0.1);
-            border-left: 4px solid #ef4444;
-        }
-
-        .joke-display {
-            padding: 15px;
-            background: #f8f9fa;
-            border-radius: 10px;
-            border-left: 4px solid #4cc9f0;
-        }
-
-        .joke-setup {
-            font-size: 1.2rem;
-            font-weight: 600;
-            margin-bottom: 10px;
-        }
-
-        .joke-punchline {
-            font-size: 1.1rem;
-            color: #3f37c9;
-            font-style: italic;
-        }
-
-        .joke-type {
-            display: inline-block;
-            padding: 4px 12px;
-            background: #4cc9f0;
-            color: white;
-            border-radius: 20px;
-            font-size: 0.8rem;
-            margin-top: 10px;
-        }
-
-        .notification {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            padding: 15px 25px;
-            border-radius: 8px;
-            color: white;
-            font-weight: 600;
-            z-index: 1000;
-            animation: slideIn 0.3s ease;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
-        }
-
-        @keyframes slideIn {
-            from {
-                transform: translateX(100%);
-                opacity: 0;
-            }
-
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
-        }
-
-        .notification.success {
-            background: #4ade80;
-        }
-
-        .notification.error {
-            background: #ef4444;
-        }
-
-        .notification.warning {
-            background: #f59e0b;
-        }
-
-        .loading {
-            display: inline-block;
-            width: 20px;
-            height: 20px;
-            border: 3px solid rgba(255, 255, 255, 0.3);
-            border-radius: 50%;
-            border-top-color: white;
-            animation: spin 1s ease-in-out infinite;
-        }
-
-        @keyframes spin {
-            to {
-                transform: rotate(360deg);
-            }
-        }
-
-        footer {
-            text-align: center;
-            margin-top: 30px;
-            padding: 20px;
-            color: #6c757d;
-            font-size: 0.9rem;
-        }
-    </style>
 </head>
 
 <body>
-    <div class="container">
-        <header>
-            <h1>🎭 Joke Factory</h1>
-            <p class="tagline">Submit jokes and get random jokes from the database</p>
-            <p style="color: #f59e0b; font-size: 0.9rem;">
-                ⚠️ ETL service is offline - jokes won't be processed to database
-            </p>
-        </header>
 
-        <div class="cards">
-            <!-- Get Joke Card -->
-            <div class="card">
-                <div class="card-header">
-                    <div class="card-icon">
-                        <i class="fas fa-laugh"></i>
-                    </div>
-                    <h2 class="card-title">Get Random Joke</h2>
-                </div>
+    <h1>Joke Factory</h1>
+    <hr>
 
-                <div class="form-group">
-                    <label for="joke-type">Select Joke Type:</label>
-                    <select id="joke-type">
-                        <option value="">Loading types...</option>
-                    </select>
-                </div>
+    <h2>Get Random Joke</h2>
 
-                <button class="btn" id="get-joke-btn">
-                    <i class="fas fa-dice"></i> Get Random Joke
-                </button>
+    <select id="joke-type"></select>
+    <button onclick="getRandomJoke()">Get Joke</button>
 
-                <div id="joke-result" style="display: none;">
-                    <div class="joke-display">
-                        <div class="joke-setup" id="joke-setup"></div>
-                        <div class="joke-punchline" id="joke-punchline"></div>
-                        <div class="joke-type" id="joke-type-display"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Submit Joke Card -->
-            <div class="card">
-                <div class="card-header">
-                    <div class="card-icon">
-                        <i class="fas fa-paper-plane"></i>
-                    </div>
-                    <h2 class="card-title">Submit New Joke</h2>
-                </div>
-
-                <div class="form-group">
-                    <label for="submit-type">Joke Type:</label>
-                    <select id="submit-type">
-                        <option value="">Loading types...</option>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="joke-setup-input">Setup:</label>
-                    <textarea id="joke-setup-input"
-                        placeholder="Why did the JavaScript developer wear glasses?"></textarea>
-                </div>
-
-                <div class="form-group">
-                    <label for="joke-punchline-input">Punchline:</label>
-                    <textarea id="joke-punchline-input" placeholder="Because he couldn't C#!"></textarea>
-                </div>
-
-                <button class="btn btn-success" id="submit-joke-btn">
-                    <i class="fas fa-share-square"></i> Submit Joke
-                </button>
-
-                <div id="submit-result" class="result-box" style="display: none;"></div>
-            </div>
-        </div>
-
-        <footer>
-            <p>Services running on: Joke (3001), Submit (3201), RabbitMQ (5672)</p>
-            <p>ETL service is offline - port 3301 is occupied</p>
-        </footer>
+    <div id="joke-result" style="display:none;">
+        <p><b>Setup:</b> <span id="setup"></span></p>
+        <p><b>Punchline:</b> <span id="punchline"></span></p>
+        <p><b>Type:</b> <span id="type"></span></p>
     </div>
 
-    <div id="notification-container"></div>
+    <hr>
+
+    <h2>Submit Joke</h2>
+
+    <textarea id="new-setup" placeholder="Setup"></textarea><br><br>
+    <textarea id="new-punchline" placeholder="Punchline"></textarea><br><br>
+    <textarea id="new-type" placeholder="Type"></textarea><br><br>
+
+    <button onclick="submitJoke()">Submit</button>
+
+    <p id="submit-message"></p>
 
     <script>
-        // Service URLs
-        const SERVICES = {
-            JOKE_SERVICE: 'http://localhost:3001',
-            SUBMIT_SERVICE: 'http://localhost:3201'
-        };
+        const JOKE_SERVICE = "http://localhost:3001";
+        const SUBMIT_SERVICE = "http://localhost:3201";
 
-        // DOM Elements
-        const jokeTypeSelect = document.getElementById('joke-type');
-        const submitTypeSelect = document.getElementById('submit-type');
-        const getJokeBtn = document.getElementById('get-joke-btn');
-        const submitJokeBtn = document.getElementById('submit-joke-btn');
-        const jokeResult = document.getElementById('joke-result');
-        const submitResult = document.getElementById('submit-result');
+        const jokeTypeSelect = document.getElementById("joke-type");
 
-        // Initialize
-        document.addEventListener('DOMContentLoaded', () => {
-            loadJokeTypes();
-            prefillSampleJoke();
-        });
+        window.onload = loadTypes;
 
-        // Event Listeners
-        getJokeBtn.addEventListener('click', getRandomJoke);
-        submitJokeBtn.addEventListener('click', submitNewJoke);
-
-        // Load Joke Types
-        async function loadJokeTypes() {
+        async function loadTypes() {
             try {
-                // Try joke service first
-                const response = await fetch(`${SERVICES.JOKE_SERVICE}/types`);
-                if (response.ok) {
-                    const data = await response.json();
-                    const types = data.types || ['programming', 'science', 'food', 'general', 'technology', 'work'];
-                    populateSelectOptions(jokeTypeSelect, types);
-                    populateSelectOptions(submitTypeSelect, types);
-                    showNotification('success', 'Joke types loaded!');
-                } else {
-                    throw new Error('Failed to load types');
+                const res = await fetch(JOKE_SERVICE + "/types");
+                const data = await res.json();
+
+                if (!res.ok) {
+                    alert(data.message || "Failed to load types");
+                    return;
                 }
-            } catch (error) {
-                console.log('Using default types:', error.message);
-                // Fallback to default types
-                const defaultTypes = ['programming', 'science', 'food', 'general', 'technology', 'work'];
-                populateSelectOptions(jokeTypeSelect, defaultTypes);
-                populateSelectOptions(submitTypeSelect, defaultTypes);
-                showNotification('warning', 'Using default joke types');
+
+                jokeTypeSelect.innerHTML = "";
+
+                data.types.forEach(t => {
+                    const option = document.createElement("option");
+                    option.value = t;
+                    option.textContent = t;
+                    jokeTypeSelect.appendChild(option);
+                });
+
+            } catch (err) {
+                alert("Cannot connect to joke-service");
             }
         }
 
-        function populateSelectOptions(selectElement, types) {
-            selectElement.innerHTML = '<option value="">Select a type...</option>';
-            types.forEach(type => {
-                const option = document.createElement('option');
-                option.value = type;
-                option.textContent = type.charAt(0).toUpperCase() + type.slice(1);
-                selectElement.appendChild(option);
-            });
-        }
-
-        // Get Random Joke
         async function getRandomJoke() {
-            const selectedType = jokeTypeSelect.value;
-            if (!selectedType) {
-                showNotification('warning', 'Please select a joke type first');
-                return;
-            }
-
-            getJokeBtn.innerHTML = '<div class="loading"></div> Loading...';
-            getJokeBtn.disabled = true;
+            const type = jokeTypeSelect.value;
 
             try {
-                const response = await fetch(`${SERVICES.JOKE_SERVICE}/joke/${selectedType}`);
+                const res = await fetch(JOKE_SERVICE + "/joke/" + type);
+                const data = await res.json();
 
-                if (response.ok) {
-                    const data = await response.json();
-                    if (data.joke) {
-                        displayJoke(data.joke);
-                        showNotification('success', 'Got a fresh joke!');
-                    } else {
-                        throw new Error('No joke in response');
-                    }
-                } else {
-                    const errorData = await response.json().catch(() => ({}));
-                    throw new Error(errorData.error || 'Failed to fetch joke');
+                if (!res.ok) {
+                    alert(data.message || "Error fetching joke");
+                    return;
                 }
-            } catch (error) {
-                console.error('Error fetching joke:', error);
-                // Show sample joke as fallback
-                showSampleJoke(selectedType);
-                showNotification('warning', 'Service issue - showing sample joke');
-            } finally {
-                getJokeBtn.innerHTML = '<i class="fas fa-dice"></i> Get Random Joke';
-                getJokeBtn.disabled = false;
+
+                document.getElementById("setup").textContent = data.joke.setup;
+                document.getElementById("punchline").textContent = data.joke.punchline;
+                document.getElementById("type").textContent = data.joke.type;
+
+                document.getElementById("joke-result").style.display = "block";
+
+            } catch (err) {
+                alert("Joke service unavailable");
             }
         }
 
-        // Submit New Joke
-        async function submitNewJoke() {
-            const type = submitTypeSelect.value;
-            const setup = document.getElementById('joke-setup-input').value.trim();
-            const punchline = document.getElementById('joke-punchline-input').value.trim();
-
-            if (!type || !setup || !punchline) {
-                showNotification('warning', 'Please fill in all fields');
-                return;
-            }
-
-            submitJokeBtn.innerHTML = '<div class="loading"></div> Submitting...';
-            submitJokeBtn.disabled = true;
+        async function submitJoke() {
+            const type = document.getElementById("new-type").value;
+            const setup = document.getElementById("new-setup").value;
+            const punchline = document.getElementById("new-punchline").value;
 
             try {
-                const response = await fetch(`${SERVICES.SUBMIT_SERVICE}/submit`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
+                const res = await fetch(SUBMIT_SERVICE + "/submit", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ setup, punchline, type })
                 });
 
-                const result = await response.json();
+                const data = await res.json();
 
-                if (response.status === 202) {
-                    displaySubmitResult(result, 'success');
-                    showNotification('success', 'Joke submitted to queue!');
-
-                    // Clear form
-                    document.getElementById('joke-setup-input').value = '';
-                    document.getElementById('joke-punchline-input').value = '';
+                if (res.status === 202) {
+                    document.getElementById("submit-message").textContent =
+                        "Joke queued successfully!";
                 } else {
-                    displaySubmitResult(result, 'error');
-                    showNotification('error', result.error || 'Submission failed');
+                    document.getElementById("submit-message").textContent =
+                        data.error || "Submission failed";
                 }
-            } catch (error) {
-                console.error('Submission error:', error);
 
-                displaySubmitResult({
-                    error: 'Cannot connect to submit service',
-                    message: 'The submit service might be down or there is a CORS issue',
-                    suggestion: '1. Check browser console (F12) for errors\n2. Run: curl http://localhost:3201/health\n3. The joke is queued in RabbitMQ but ETL service is offline'
-                }, 'error');
-
-                showNotification('error', 'Network error - check console');
-            } finally {
-                submitJokeBtn.innerHTML = '<i class="fas fa-share-square"></i> Submit Joke';
-                submitJokeBtn.disabled = false;
+            } catch (err) {
+                document.getElementById("submit-message").textContent =
+                    "Submit service unavailable";
             }
-        }
-
-        // Helper Functions
-        function displayJoke(joke) {
-            document.getElementById('joke-setup').textContent = joke.setup;
-            document.getElementById('joke-punchline').textContent = joke.punchline;
-            document.getElementById('joke-type-display').textContent = joke.type;
-            jokeResult.style.display = 'block';
-        }
-
-        function showSampleJoke(type) {
-            const sampleJokes = {
-                programming: { setup: "Why do programmers prefer dark mode?", punchline: "Because light attracts bugs!", type: "programming" },
-                science: { setup: "Why don't scientists trust atoms?", punchline: "Because they make up everything!", type: "science" },
-                food: { setup: "What do you call a fake noodle?", punchline: "An impasta!", type: "food" },
-                general: { setup: "Why did the scarecrow win an award?", punchline: "He was outstanding in his field!", type: "general" }
-            };
-
-            const joke = sampleJokes[type] || sampleJokes.programming;
-            displayJoke(joke);
-        }
-
-        function displaySubmitResult(result, type) {
-            submitResult.innerHTML = '';
-            submitResult.className = `result-box ${type}`;
-
-            if (type === 'success') {
-                submitResult.innerHTML = `
-                    <h4>✅ Joke Submitted Successfully!</h4>
-                    <p><strong>Status:</strong> ${result.status || 'queued'}</p>
-                    <p><strong>Queue:</strong> ${result.queue || 'submitted_jokes'}</p>
-                    <p><strong>Submitted At:</strong> ${new Date(result.submittedAt || new Date()).toLocaleString()}</p>
-                    <p><strong>Note:</strong> Joke is in RabbitMQ queue. ETL service is offline, so it won't reach database yet.</p>
-                    <hr>
-                    <p><strong>Setup:</strong> ${result.joke?.setup || setup}</p>
-                    <p><strong>Punchline:</strong> ${result.joke?.punchline || punchline}</p>
-                    <p><strong>Type:</strong> ${result.joke?.type || type}</p>
-                `;
-            } else {
-                submitResult.innerHTML = `
-                    <h4>❌ Submission Failed</h4>
-                    <p><strong>Error:</strong> ${result.error || 'Unknown error'}</p>
-                    ${result.message ? `<p><strong>Message:</strong> ${result.message}</p>` : ''}
-                    ${result.suggestion ? `<p><strong>Troubleshooting:</strong><br><small>${result.suggestion.replace(/\n/g, '<br>')}</small></p>` : ''}
-                `;
-            }
-
-            submitResult.style.display = 'block';
-        }
-
-        function prefillSampleJoke() {
-            setTimeout(() => {
-                if (submitTypeSelect.options.length > 1) {
-                    submitTypeSelect.value = 'programming';
-                    document.getElementById('joke-setup-input').value = "Why do Java developers wear glasses?";
-                    document.getElementById('joke-punchline-input').value = "Because they don't C#!";
-                }
-            }, 1000);
-        }
-
-        function showNotification(type, message) {
-            const container = document.getElementById('notification-container');
-            const notification = document.createElement('div');
-            notification.className = `notification ${type}`;
-
-            let icon = 'ℹ️';
-            if (type === 'success') icon = '✅';
-            if (type === 'error') icon = '❌';
-            if (type === 'warning') icon = '⚠️';
-
-            notification.innerHTML = `${icon} ${message}`;
-            container.appendChild(notification);
-
-            setTimeout(() => {
-                notification.style.opacity = '0';
-                notification.style.transform = 'translateX(100%)';
-                setTimeout(() => {
-                    if (container.contains(notification)) {
-                        container.removeChild(notification);
-                    }
-                }, 300);
-            }, 5000);
         }
     </script>
+
 </body>
 
 </html>
