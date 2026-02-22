@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Submit Service API Documentation</title>
+</head>
+
+<body>
+    <h1>Submit Service API</h1>
+
+    <h2>POST /submit</h2>
+    <p>Submits a joke asynchronously.</p>
+    <pre>
+Request Body:
+{
+  "setup": "string",
+  "punchline": "string",
+  "type": "string"
+}
+  </pre>
+
+    <p>Responses:</p>
+    <ul>
+        <li>202 – Accepted</li>
+        <li>400 – Validation error</li>
+        <li>503 – Queue unavailable</li>
+    </ul>
+
+    <h2>GET /types</h2>
+    <p>Returns available joke types.</p>
+
+    <h2>GET /health</h2>
+    <p>Returns service health status.</p>
+</body>
+
+</html>

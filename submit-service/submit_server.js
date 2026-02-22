@@ -8,10 +8,18 @@ const fetch = require('node-fetch');
 const fs = require('fs');
 const axios = require('axios');
 
+//swagger
+const swaggerUi = require('swagger-ui-express');
+const swaggerSpec = require('./swagger/swagger');
+
 const CACHE_PATH = '/cache/types.json';
 
 app.use(express.json());
 app.use(cors());
+
+//swagger '/api-docs' endpoint
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use(express.static('public'));
 
 const PORT = process.env.PORT_SUBMIT || 3200;
 
@@ -82,6 +90,7 @@ app.get('/health', async (req, res) => {
 });
 
 // ---------------- Submit Joke ----------------
+
 app.post('/submit', async (req, res) => {
     try {
         const { setup, punchline, type } = req.body;
@@ -108,10 +117,10 @@ app.post('/submit', async (req, res) => {
         }
 
         // Alphanumeric validation
-        const alphaNumRegex = /^[a-zA-Z0-9 !?]+$/;
-        if (!alphaNumRegex.test(cleanedSetup) || !alphaNumRegex.test(cleanedPunchline) || !alphaNumRegex.test(cleanedType)) {
-            return res.status(400).json({ error: 'Setup, Punchline and Type must contain only letters, numbers, and spaces' });
-        }
+        // const alphaNumRegex = /^[a-zA-Z0-9 !?]+$/;
+        // if (!alphaNumRegex.test(cleanedSetup) || !alphaNumRegex.test(cleanedPunchline) || !alphaNumRegex.test(cleanedType)) {
+        //     return res.status(400).json({ error: 'Setup, Punchline and Type must contain only letters, numbers, and spaces' });
+        // }
 
         // Check RabbitMQ connection
         if (!isRabbitMQConnected) {
