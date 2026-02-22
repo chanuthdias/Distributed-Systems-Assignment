@@ -64,7 +64,7 @@ async function initializeRabbitMQ() {
             });
 
             // Set prefetch to 1 for fair dispatch
-            await channel.prefetch(1);
+            channel.prefetch(1);
 
             isRabbitMQConnected = true;
             console.log('Connected to RabbitMQ, ready to consume');

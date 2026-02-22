@@ -5,7 +5,6 @@ const app = express();
 const amqp = require('amqplib');
 const cors = require('cors');
 const fetch = require('node-fetch');
-const mysql = require('mysql2/promise');
 const fs = require('fs');
 const axios = require('axios');
 
@@ -15,17 +14,6 @@ app.use(express.json());
 app.use(cors());
 
 const PORT = process.env.PORT_SUBMIT || 3200;
-
-// MySQL connection pool
-const pool = mysql.createPool({
-    host: process.env.DB_HOST,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0
-});
 
 let channel;
 let isRabbitMQConnected = false;
@@ -123,16 +111,6 @@ app.post('/submit', async (req, res) => {
         const alphaNumRegex = /^[a-zA-Z0-9 !?]+$/;
         if (!alphaNumRegex.test(cleanedSetup) || !alphaNumRegex.test(cleanedPunchline) || !alphaNumRegex.test(cleanedType)) {
             return res.status(400).json({ error: 'Setup, Punchline and Type must contain only letters, numbers, and spaces' });
-        }
-
-        // Check for duplicates in DB
-        const [existing] = await pool.query(
-            'SELECT id FROM jokes WHERE setup = ? AND punchline = ? AND type = ?',
-            [cleanedSetup, cleanedPunchline, cleanedType]
-        );
-
-        if (existing.length > 0) {
-            return res.status(409).json({ error: 'This joke already exists' });
         }
 
         // Check RabbitMQ connection
