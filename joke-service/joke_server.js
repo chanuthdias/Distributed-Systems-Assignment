@@ -77,20 +77,46 @@ async function initializeDatabase() {
 
 app.get('/joke/:type', async (req, res) => {
     const { type } = req.params;
+    let { count } = req.query;
 
     if (!isDbConnected) {
         return res.status(503).json({
             error: 'Service temporarily unavailable',
-            message: 'Database connection not established',
-            suggestion: 'Try again in a few moments'
+            message: 'Database connection not established'
         });
     }
 
     try {
-        const [rows] = await pool.query(
-            'SELECT setup, punchline FROM jokes WHERE type = ? ORDER BY RAND() LIMIT 1',
-            [type]
-        );
+        // Default count = 1
+        count = parseInt(count) || 1;
+
+        // Prevent abuse
+        if (count < 1) count = 1;
+        if (count > 20) count = 20; // limit to 20 max
+
+        let query;
+        let params = [];
+
+        if (type.toLowerCase() === 'any') {
+            query = `
+                SELECT setup, punchline, type 
+                FROM jokes 
+                ORDER BY RAND() 
+                LIMIT ?
+            `;
+            params = [count];
+        } else {
+            query = `
+                SELECT setup, punchline, type 
+                FROM jokes 
+                WHERE type = ? 
+                ORDER BY RAND() 
+                LIMIT ?
+            `;
+            params = [type, count];
+        }
+
+        const [rows] = await pool.query(query, params);
 
         if (!rows.length) {
             return res.status(404).json({
@@ -101,25 +127,24 @@ app.get('/joke/:type', async (req, res) => {
         }
 
         res.json({
-            joke: {
-                setup: rows[0].setup,
-                punchline: rows[0].punchline,
-                type: type
-            },
-            fetchedAt: new Date().toISOString(),
-            totalJokes: rows.length
+            countRequested: count,
+            countReturned: rows.length,
+            jokes: rows.map(row => ({
+                setup: row.setup,
+                punchline: row.punchline,
+                type: row.type
+            })),
+            fetchedAt: new Date().toISOString()
         });
 
     } catch (error) {
-        console.error('Error fetching joke:', error);
+        console.error('Error fetching jokes:', error);
 
-        // Check if it's a connection error
         if (error.code === 'ECONNREFUSED' || error.code === 'PROTOCOL_CONNECTION_LOST') {
             isDbConnected = false;
             return res.status(503).json({
                 error: 'Database connection lost',
-                message: 'Service will attempt to reconnect',
-                code: error.code
+                message: 'Service will attempt to reconnect'
             });
         }
 
