@@ -1,0 +1,189 @@
+require("dotenv").config();
+const express = require("express");
+const amqp = require("amqplib");
+const fs = require("fs");
+const path = require("path");
+const cors = require("cors");
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+app.use(express.static("public"));
+
+const PORT = process.env.SUBMIT_PORT || 3200;
+
+// ==============================
+// Types cache file (Docker volume)
+// ==============================
+const CACHE_DIR = process.env.CACHE_DIR || "/app/cache";
+const TYPES_FILE = path.join(CACHE_DIR, "types.json");
+
+fs.mkdirSync(CACHE_DIR, { recursive: true });
+if (!fs.existsSync(TYPES_FILE)) {
+    fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: [] }, null, 2));
+}
+
+function readTypesFromFile() {
+    try {
+        const json = JSON.parse(fs.readFileSync(TYPES_FILE, "utf-8"));
+        const types = Array.isArray(json.types) ? json.types : [];
+        return Array.from(new Set(types.filter(Boolean))).sort();
+    } catch {
+        return [];
+    }
+}
+
+function writeTypesToFile(types) {
+    const cleaned = Array.from(new Set((types || []).filter(Boolean))).sort();
+    fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: cleaned }, null, 2));
+}
+
+function mergeTypes(newTypes) {
+    const merged = Array.from(new Set([...readTypesFromFile(), ...(newTypes || [])])).sort();
+    writeTypesToFile(merged);
+}
+
+// ==============================
+// RabbitMQ config
+// ==============================
+const RABBIT_HOST = process.env.RABBITMQ_HOST || "rabbitmq";
+const RABBIT_PORT = Number(process.env.RABBITMQ_PORT || 5672);
+const RABBIT_USER = process.env.RABBITMQ_USER || "guest";
+const RABBIT_PASS = process.env.RABBITMQ_PASSWORD || "guest";
+
+const SUBMIT_QUEUE = process.env.SUBMIT_QUEUE || "submit_queue";
+
+// ECST type update pub/sub
+const TYPE_UPDATE_EXCHANGE = process.env.TYPE_UPDATE_EXCHANGE || "type_update_exchange";
+const SUB_TYPE_UPDATE_QUEUE = process.env.SUB_TYPE_UPDATE_QUEUE || "sub_type_update";
+
+// ==============================
+// Rabbit state + reconnect loop
+// ==============================
+let connection = null;
+let channel = null;
+let isRabbitConnected = false;
+
+async function connectRabbitOnce() {
+    connection = await amqp.connect({
+        hostname: RABBIT_HOST,
+        port: RABBIT_PORT,
+        username: RABBIT_USER,
+        password: RABBIT_PASS,
+        heartbeat: 60,
+    });
+
+    connection.on("error", () => {
+        isRabbitConnected = false;
+    });
+
+    connection.on("close", () => {
+        isRabbitConnected = false;
+        channel = null;
+        connection = null;
+    });
+
+    channel = await connection.createChannel();
+
+    // Queue for submitted jokes
+    await channel.assertQueue(SUBMIT_QUEUE, { durable: true });
+
+    // Fanout exchange for type updates
+    await channel.assertExchange(TYPE_UPDATE_EXCHANGE, "fanout", { durable: true });
+
+    // Unique queue for this service to receive type updates
+    const q = await channel.assertQueue(SUB_TYPE_UPDATE_QUEUE, { durable: true });
+    await channel.bindQueue(q.queue, TYPE_UPDATE_EXCHANGE, "");
+
+    // Consume type_update events and update file cache
+    await channel.consume(
+        q.queue,
+        (msg) => {
+            if (!msg) return;
+            try {
+                const payload = JSON.parse(msg.content.toString());
+                if (payload && payload.type) mergeTypes([payload.type]);
+                if (payload && Array.isArray(payload.types)) mergeTypes(payload.types);
+            } catch {
+                // ignore malformed
+            } finally {
+                channel.ack(msg);
+            }
+        },
+        { noAck: false }
+    );
+
+    isRabbitConnected = true;
+    console.log("✅ RabbitMQ connected (submit-service)");
+}
+
+async function rabbitReconnectLoop() {
+    for (; ;) {
+        if (!isRabbitConnected) {
+            try {
+                console.log("🔁 Trying to connect to RabbitMQ (submit-service)...");
+                await connectRabbitOnce();
+            } catch (err) {
+                isRabbitConnected = false;
+                console.log("❌ RabbitMQ connect failed (submit-service):", err.message);
+            }
+        }
+        await new Promise((r) => setTimeout(r, 5000));
+    }
+}
+
+// ==============================
+// Routes (Option 4)
+// ==============================
+
+app.get("/", (req, res) => {
+    res.sendFile(path.join(__dirname, "public", "submit_index.html"));
+});
+
+app.get("/health", (req, res) => {
+    res.json({
+        service: "submit-service",
+        status: "running",
+        rabbitmq: isRabbitConnected ? "connected" : "disconnected",
+    });
+});
+
+// ECST: read ONLY from file cache (no DB calls)
+app.get("/types", (req, res) => {
+    return res.json({ types: readTypesFromFile(), source: "cache" });
+});
+
+// Submit joke -> RabbitMQ ONLY (no DB write)
+app.post("/submit", async (req, res) => {
+    const { setup, punchline, type } = req.body || {};
+    if (!setup || !punchline || !type) {
+        return res.status(400).json({
+            error: "Missing fields. All fields are required",
+            required: ["setup", "punchline", "type"],
+            received: req.body || {},
+        });
+    }
+
+    if (!isRabbitConnected || !channel) {
+        return res.status(503).json({ error: "RabbitMQ unavailable" });
+    }
+
+    const payload = {
+        setup: String(setup).trim(),
+        punchline: String(punchline).trim(),
+        type: String(type).trim(),
+        submittedAt: new Date().toISOString(),
+    };
+
+    try {
+        channel.sendToQueue(SUBMIT_QUEUE, Buffer.from(JSON.stringify(payload)), { persistent: true });
+        return res.json({ status: "queued", joke: payload });
+    } catch (err) {
+        isRabbitConnected = false;
+        channel = null;
+        return res.status(503).json({ error: "RabbitMQ unavailable" });
+    }
+});
+
+rabbitReconnectLoop();
+app.listen(PORT, () => console.log(`✅ Submit service running on port ${PORT}`));

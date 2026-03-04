@@ -1,0 +1,695 @@
+cloud-init.yaml
+================================================================================================================================================================================================
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose
+  - certbot
+  - python3-certbot-nginx
+  - nginx
+
+runcmd:
+  # Start Docker
+  - systemctl start docker
+  - systemctl enable docker
+  - usermod -aG docker azureuser
+
+  # Create directories for Kong
+  - mkdir -p /opt/kong/config
+  - mkdir -p /opt/kong/certs
+  - mkdir -p /opt/kong/plugins
+
+  # Wait for network
+  - sleep 10
+
+  # Create Kong declarative config (DB-less mode)
+  - |
+    cat > /opt/kong/config/kong.yaml <<EOF
+    _format_version: "3.0"
+    _transform: true
+
+    services:
+      - name: joke-service
+        url: http://10.0.2.4:3000
+        routes:
+          - name: joke-route
+            paths:
+              - /joke
+            strip_path: false
+          - name: types-route
+            paths:
+              - /types
+            strip_path: false
+        plugins:
+          - name: rate-limiting
+            config:
+              minute: 5
+              policy: local
+              fault_tolerant: true
+              hide_client_headers: false
+              redis_timeout: 2000
+              limit_by: ip
+
+      - name: submit-service
+        url: http://10.0.2.5:3200
+        routes:
+          - name: submit-route
+            paths:
+              - /submit
+            strip_path: false
+          - name: submit-health-route
+            paths:
+              - /health
+            strip_path: false
+
+      - name: rabbitmq-admin
+        url: http://10.0.2.5:15672
+        routes:
+          - name: rabbitmq-route
+            paths:
+              - /rabbitmq
+            strip_path: true
+
+    plugins:
+      - name: cors
+        config:
+          origins:
+            - "*"
+          methods:
+            - GET
+            - POST
+            - OPTIONS
+          headers:
+            - Accept
+            - Accept-Version
+            - Content-Length
+            - Content-MD5
+            - Content-Type
+            - Date
+            - X-Auth-Token
+            - Authorization
+          exposed_headers:
+            - X-Auth-Token
+          credentials: true
+          max_age: 3600
+
+    consumers:
+      - username: anonymous
+        id: 11111111-1111-1111-1111-111111111111
+    EOF
+
+  # Create docker-compose for Kong
+  - |
+    cat > /opt/kong/docker-compose.yml <<EOF
+    version: '3.8'
+    
+    services:
+      kong:
+        image: kong:3.5
+        container_name: kong
+        environment:
+          KONG_DATABASE: "off"
+          KONG_DECLARATIVE_CONFIG: /kong/declarative/kong.yaml
+          KONG_PROXY_ACCESS_LOG: /dev/stdout
+          KONG_ADMIN_ACCESS_LOG: /dev/stdout
+          KONG_PROXY_ERROR_LOG: /dev/stderr
+          KONG_ADMIN_ERROR_LOG: /dev/stderr
+          KONG_PROXY_LISTEN: "0.0.0.0:80, 0.0.0.0:8443 ssl"
+          KONG_ADMIN_LISTEN: "0.0.0.0:8445"
+          KONG_SSL_CERT: /certs/cert.pem
+          KONG_SSL_CERT_KEY: /certs/key.pem
+        ports:
+          - "80:80"
+          - "443:8443"
+          - "8445:8445"
+        volumes:
+          - /opt/kong/config:/kong/declarative
+          - /opt/kong/certs:/certs
+        command: >
+          sh -c "kong start --vv"
+        restart: unless-stopped
+    EOF
+
+  # Generate self-signed certificate for initial testing
+  - openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /opt/kong/certs/key.pem -out /opt/kong/certs/cert.pem -subj "/C=UK/ST=London/L=London/O=JokeFactory/OU=IT/CN=localhost"
+
+  # Start Kong
+  - cd /opt/kong && docker-compose up -d
+
+  # Install certbot for Let's Encrypt
+  - snap install core
+  - snap refresh core
+  - snap install --classic certbot
+  - ln -s /snap/bin/certbot /usr/bin/certbot
+
+  # Create script for Let's Encrypt certificate
+  - |
+    cat > /opt/kong/setup-ssl.sh <<'EOF'
+    #!/bin/bash
+    DOMAIN=$1
+    EMAIL=$2
+    
+    if [ -z "$DOMAIN" ] || [ -z "$EMAIL" ]; then
+      echo "Usage: ./setup-ssl.sh <domain> <email>"
+      exit 1
+    fi
+    
+    # Get certificate
+    certbot certonly --standalone -d $DOMAIN --email $EMAIL --agree-tos --non-interactive
+    
+    # Copy certificates to Kong directory
+    cp /etc/letsencrypt/live/$DOMAIN/fullchain.pem /opt/kong/certs/cert.pem
+    cp /etc/letsencrypt/live/$DOMAIN/privkey.pem /opt/kong/certs/key.pem
+    
+    # Restart Kong
+    cd /opt/kong && docker-compose restart
+    
+    echo "SSL certificates installed and Kong restarted"
+    EOF
+  - chmod +x /opt/kong/setup-ssl.sh
+
+  # Setup auto-renewal
+  - |
+    cat > /etc/cron.daily/renew-ssl <<'EOF'
+    #!/bin/bash
+    certbot renew --quiet
+    cp /etc/letsencrypt/live/*/fullchain.pem /opt/kong/certs/cert.pem
+    cp /etc/letsencrypt/live/*/privkey.pem /opt/kong/certs/key.pem
+    cd /opt/kong && docker-compose restart
+    EOF
+  - chmod +x /etc/cron.daily/renew-ssl
+
+==============================================================================================================================================================================================
+
+main.tf
+==============================================================================================================================================================================================
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 3.0"
+    }
+  }
+}
+
+provider "azurerm" {
+  features {}
+}
+
+# Resource Group
+resource "azurerm_resource_group" "joke_factory" {
+  name     = "joke-factory-rg"
+  location = "centralindia"
+}
+
+# Virtual Network
+resource "azurerm_virtual_network" "main" {
+  name                = "joke-factory-vnet"
+  address_space       = ["10.0.0.0/16"]
+  location            = azurerm_resource_group.joke_factory.location
+  resource_group_name = azurerm_resource_group.joke_factory.name
+}
+
+# Subnet for Kong Gateway
+resource "azurerm_subnet" "kong" {
+  name                 = "kong-subnet"
+  resource_group_name  = azurerm_resource_group.joke_factory.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = ["10.0.1.0/24"]
+}
+
+# Subnet for Microservices
+resource "azurerm_subnet" "services" {
+  name                 = "services-subnet"
+  resource_group_name  = azurerm_resource_group.joke_factory.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = ["10.0.2.0/24"]
+}
+
+# Network Security Group for Kong
+resource "azurerm_network_security_group" "kong" {
+  name                = "kong-nsg"
+  location            = azurerm_resource_group.joke_factory.location
+  resource_group_name = azurerm_resource_group.joke_factory.name
+
+  security_rule {
+    name                       = "Allow-HTTP"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "80"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "Allow-HTTPS"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "443"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "Allow-SSH"
+    priority                   = 120
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "22"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+
+  security_rule {
+    name                       = "Allow-Kong-Admin"
+    priority                   = 130
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "8445"
+    source_address_prefix      = "*"
+    destination_address_prefix = "*"
+  }
+}
+
+# Public IP for Kong
+resource "azurerm_public_ip" "kong" {
+  name                = "kong-public-ip"
+  resource_group_name = azurerm_resource_group.joke_factory.name
+  location            = azurerm_resource_group.joke_factory.location
+  allocation_method   = "Static"
+  sku                 = "Standard"
+}
+
+# Network Interface for Kong
+resource "azurerm_network_interface" "kong" {
+  name                = "kong-nic"
+  location            = azurerm_resource_group.joke_factory.location
+  resource_group_name = azurerm_resource_group.joke_factory.name
+
+  ip_configuration {
+    name                          = "internal"
+    subnet_id                     = azurerm_subnet.kong.id
+    private_ip_address_allocation = "Dynamic"
+    public_ip_address_id          = azurerm_public_ip.kong.id
+  }
+}
+
+# Connect NSG to NIC
+resource "azurerm_network_interface_security_group_association" "kong" {
+  network_interface_id      = azurerm_network_interface.kong.id
+  network_security_group_id = azurerm_network_security_group.kong.id
+}
+
+# Kong Virtual Machine
+resource "azurerm_linux_virtual_machine" "kong" {
+  name                = "kong-vm"
+  resource_group_name = azurerm_resource_group.joke_factory.name
+  location            = azurerm_resource_group.joke_factory.location
+  size                = "Standard_B2ats_v2"
+  admin_username      = "azureuser"
+  network_interface_ids = [
+    azurerm_network_interface.kong.id,
+  ]
+
+  admin_ssh_key {
+    username   = "azureuser"
+    public_key = file("C:/Users/DELL/.ssh/id_rsa.pub")
+  }
+
+  os_disk {
+    caching              = "ReadWrite"
+    storage_account_type = "Standard_LRS"
+  }
+
+  source_image_reference {
+    publisher = "Canonical"
+    offer     = "0001-com-ubuntu-server-jammy"
+    sku       = "22_04-lts"
+    version   = "latest"
+  }
+
+  custom_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {}))
+
+  tags = {
+    environment = "production"
+    service     = "kong-gateway"
+  }
+}
+
+# Outputs
+output "kong_public_ip" {
+  value = azurerm_public_ip.kong.ip_address
+}
+
+output "kong_private_ip" {
+  value = azurerm_network_interface.kong.private_ip_address
+}
+
+==============================================================================================================================================================================================
+
+compose.yml file
+
+services:
+  # ===============================
+  # MySQL Database
+  # ===============================
+  db:
+    image: mysql:8.0
+    container_name: db
+    env_file:
+      - .env
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_ROOT_HOST: '%'
+    ports:
+      - "3307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - joke-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    restart: unless-stopped
+
+  # ===============================
+  # RabbitMQ
+  # ===============================
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    env_file:
+      - .env
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping", "--silent"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - joke-network
+    restart: unless-stopped
+
+  # ===============================
+  # Joke Service (Read API)
+  # ===============================
+  joke-service:
+    build: ./services/joke-service
+    container_name: joke-service
+    env_file:
+      - .env
+    ports:
+      - "3001:3000"
+    environment:
+      DB_HOST: db
+      DB_PORT: ${DB_PORT}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      PORT_JOKE: ${PORT_JOKE}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      joke-network:
+        ipv4_address: 10.0.2.4
+    restart: unless-stopped
+
+  # ===============================
+  # Submit Service (Producer)
+  # ===============================
+  submit-service:
+    build: ./services/submit-service
+    container_name: submit-service
+    env_file:
+      - .env
+    ports:
+      - "3201:3200"
+    environment:
+      DB_HOST: db
+      DB_PORT: ${DB_PORT}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+      PORT_SUBMIT: ${PORT_SUBMIT}
+    volumes:
+      - cache-vol:/cache
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      joke-network:
+        ipv4_address: 10.0.2.5
+    restart: unless-stopped
+
+  # ===============================
+  # ETL Service (Consumer)
+  # ===============================
+  etl-service:
+    build: ./services/etl-service
+    container_name: etl-service
+    env_file:
+      - .env
+    ports:
+      - "3301:3300"
+    environment:
+      DB_HOST: db
+      DB_PORT: ${DB_PORT}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: ${RABBITMQ_PORT}
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+      PORT_ETL: ${PORT_ETL}
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      joke-network:
+        ipv4_address: 10.0.2.6
+    restart: unless-stopped
+
+  # ===============================
+  # Kong API Gateway
+  # ===============================
+  kong:
+    image: kong:3.5
+    container_name: kong-gateway
+    networks:
+      joke-network:  # Use your existing network
+        ipv4_address: 10.0.2.10  # Static IP within your subnet
+    environment:
+      # DB-less mode
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/declarative/kong.yaml
+
+      # Logging
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+
+     # Listeners - HTTP ONLY for now
+      # KONG_PROXY_LISTEN: "0.0.0.0:8000, 0.0.0.0:8443 ssl"  # change later
+      KONG_PROXY_LISTEN: "0.0.0.0:8000"
+      # KONG_ADMIN_LISTEN: "0.0.0.0:8445"  # Admin API stays internal change later
+      KONG_ADMIN_LISTEN: "0.0.0.0:8001" 
+
+      # SSL (provide your own certs in ./certs)
+      # KONG_SSL_CERT: /certs/cert.pem
+      # KONG_SSL_CERT_KEY: /certs/key.pem
+
+      # Plugins
+      KONG_PLUGINS: bundled
+
+      # Performance
+      KONG_NGINX_WORKER_PROCESSES: "2"
+    ports:
+      - "80:8000"      # HTTP
+      # - "443:8443"     # HTTPS change later
+      - "443:8001"     # HTTPS 
+      # Admin port 8445 is NOT exposed to host
+    volumes:
+      - ./kong/kong.yaml:/kong/declarative/kong.yaml:ro
+      - ./certs:/certs:ro  # Mounts Windows ./certs to Linux /certs in container
+    depends_on:
+      joke-service:
+        condition: service_started
+      submit-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+networks:
+  joke-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.0.2.0/24
+          gateway: 10.0.2.1
+
+volumes:
+  db-data:
+  rabbitmq-data:
+  cache-vol:
+
+
+================================================================================================================================================================================================
+
+variable "location" {
+  description = "Azure region"
+  type        = string
+  default     = "indonesiacentral"
+}
+
+variable "admin_username" {
+  description = "VM admin username"
+  type        = string
+  default     = "azureuser"
+}
+
+variable "ssh_public_key_path" {
+  description = "Path to SSH public key"
+  type        = string
+  default     = "C:/Users/DELL/.ssh/id_rsa.pub"
+}
+
+# VM Sizes
+variable "kong_vm_size" {
+  default = "Standard_B2ats_v2"
+}
+
+variable "app_vm_size" {
+  default = "Standard_B2ats_v2"
+}
+
+variable "db_vm_size" {
+  default = "Standard_B2ats_v2"
+}
+
+variable "queue_vm_size" {
+  default = "Standard_B2ats_v2"
+}
+
+# Network Configuration
+variable "vnet_address_space" {
+  default = "10.0.0.0/16"
+}
+
+variable "kong_subnet_prefix" {
+  default = "10.0.1.0/24"
+}
+
+variable "app_subnet_prefix" {
+  default = "10.0.2.0/24"
+}
+
+variable "db_subnet_prefix" {
+  default = "10.0.3.0/24"
+}
+
+variable "queue_subnet_prefix" {
+  default = "10.0.4.0/24"
+}
+
+# Static Private IPs (as per architecture image)
+variable "kong_private_ip" {
+  default = "10.0.1.4" # static IP for Kong (optional)
+}
+
+variable "app_vm_private_ip" {
+  default = "10.0.2.4"
+}
+
+variable "db_private_ip" {
+  default = "10.0.3.4"
+}
+
+variable "queue_private_ip" {
+  default = "10.0.4.4"
+}
+
+# Database credentials
+variable "db_password" {
+  description = "MySQL root password"
+  type        = string
+  default     = "Chanuth_MySql"
+  sensitive   = true
+}
+
+variable "db_name" {
+  default = "jokedb"
+}
+
+# RabbitMQ credentials
+variable "rabbitmq_user" {
+  default = "guest"
+}
+
+variable "rabbitmq_password" {
+  default   = "guest"
+  sensitive = true
+}
+
+variable "rabbitmq_queue" {
+  default = "submitted_jokes"
+}
+
+variable "tags" {
+  type = map(string)
+  default = {
+    Project     = "Joke-Factory"
+    Environment = "Production"
+    Option      = "Option-3"
+  }
+}

@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moderate</title>
+    <style>
+        :root {
+            --bg: #0b0b0c;
+            --card: #121214;
+            --text: #f2f2f2;
+            --muted: #a6a6a6;
+            --line: #2a2a2f;
+        }
+
+        body {
+            margin: 0;
+            font-family: Segoe UI, system-ui, Arial;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .nav {
+            position: sticky;
+            top: 0;
+            background: #0b0b0c;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .nav .inner {
+            max-width: 980px;
+            margin: 0 auto;
+            padding: 12px 16px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .nav a {
+            color: var(--text);
+            text-decoration: none;
+            padding: 8px 12px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: #0f0f12;
+        }
+
+        .nav a.active {
+            outline: 2px solid #ffffff33;
+        }
+
+        .wrap {
+            max-width: 980px;
+            margin: 0 auto;
+            padding: 22px 16px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            padding: 18px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 22px;
+        }
+
+        p {
+            margin: 0 0 16px;
+            color: var(--muted);
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        label {
+            display: block;
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 6px;
+        }
+
+        input,
+        textarea,
+        select,
+        button {
+            width: 100%;
+            border-radius: 12px;
+            border: 1px solid var(--line);
+            background: #0f0f12;
+            color: var(--text);
+            padding: 10px 12px;
+            font-size: 14px;
+            margin: 8px 0;
+        }
+
+        textarea {
+            min-height: 90px;
+            resize: vertical;
+        }
+
+        .row {
+            display: flex;
+            gap: 12px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        button:hover {
+            filter: brightness(1.08);
+        }
+
+        .status {
+            margin-top: 10px;
+            padding: 10px 12px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: #0f0f12;
+        }
+
+        .pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            font-size: 12px;
+            color: var(--muted);
+            margin-left: 8px;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 12px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="nav">
+        <div class="inner">
+            <a href="/joke">Joke</a>
+            <a href="/submit">Submit</a>
+            <a class="active" href="/moderate">Moderate</a>
+        </div>
+    </div>
+
+    <div class="wrap">
+        <div class="card">
+            <h1>Moderator Console <span class="pill">polling: 1s</span></h1>
+            <p>Review submitted jokes, edit if needed, then submit to ETL or reject.</p>
+
+            <div class="status" id="status">Loading…</div>
+
+            <div class="grid" style="margin-top:10px;">
+                <div>
+                    <label>Setup</label>
+                    <textarea id="setup" placeholder="Setup..."></textarea>
+
+                    <label>Punchline</label>
+                    <textarea id="punchline" placeholder="Punchline..."></textarea>
+                </div>
+
+                <div>
+                    <label>Type (choose existing)</label>
+                    <select id="typeSelect"></select>
+
+                    <label>Or edit type (override)</label>
+                    <input id="typeEdit" placeholder="e.g. programming" />
+
+                    <div class="row" style="margin-top:10px;">
+                        <button id="submitBtn">Submit moderated</button>
+                        <button id="rejectBtn">Reject</button>
+                    </div>
+
+                    <div class="muted" style="margin-top:10px;">
+                        Receipt: <span id="receipt">none</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const apiBase = location.pathname.startsWith("/moderate") ? "/moderate-api" : "";
+
+        const statusEl = document.getElementById("status");
+        const setupEl = document.getElementById("setup");
+        const punchEl = document.getElementById("punchline");
+        const typeSelect = document.getElementById("typeSelect");
+        const typeEdit = document.getElementById("typeEdit");
+        const receiptEl = document.getElementById("receipt");
+
+        let receipt = null;
+        let pollingTimer = null;
+
+        async function loadTypes() {
+            try {
+                const res = await fetch(`${apiBase}/types`);
+                const data = await res.json();
+                const types = data.types || [];
+                typeSelect.innerHTML = types.map(t => `<option value="${t}">${t}</option>`).join("");
+            } catch {
+                typeSelect.innerHTML = "";
+            }
+        }
+
+        function clearUI(message) {
+            statusEl.textContent = message;
+            setupEl.value = "";
+            punchEl.value = "";
+            typeEdit.value = "";
+            receipt = null;
+            receiptEl.textContent = "none";
+        }
+
+        function setJokeUI(joke, newReceipt) {
+            statusEl.textContent = "Joke loaded. Review and submit or reject.";
+            setupEl.value = joke.setup || "";
+            punchEl.value = joke.punchline || "";
+            typeEdit.value = joke.type || "";
+            receipt = newReceipt;
+            receiptEl.textContent = newReceipt;
+
+            const t = (joke.type || "").trim();
+            for (const opt of typeSelect.options) {
+                if (opt.value === t) { typeSelect.value = t; break; }
+            }
+        }
+
+        async function pollOnce() {
+            try {
+                const res = await fetch(`${apiBase}/moderate`);
+                const data = await res.json();
+
+                if (!data.available) {
+                    clearUI(data.message || "No jokes waiting. Polling…");
+                    return;
+                }
+
+                stopPolling();
+                setJokeUI(data.joke, data.receipt);
+            } catch {
+                clearUI("Service unavailable. Retrying…");
+            }
+        }
+
+        function startPolling() {
+            if (pollingTimer) return;
+            pollOnce();
+            pollingTimer = setInterval(pollOnce, 1000);
+        }
+
+        function stopPolling() {
+            if (!pollingTimer) return;
+            clearInterval(pollingTimer);
+            pollingTimer = null;
+        }
+
+        async function submitModerated() {
+            if (!receipt) return;
+
+            const finalType = (typeEdit.value || typeSelect.value || "").trim();
+            const payload = {
+                action: "submit",
+                receipt,
+                setup: setupEl.value.trim(),
+                punchline: punchEl.value.trim(),
+                type: finalType
+            };
+
+            const res = await fetch(`${apiBase}/moderated`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                statusEl.textContent = (data && data.error) ? `Error: ${data.error}` : "Submit failed";
+                return;
+            }
+
+            statusEl.textContent = "Submitted ✅ Loading next…";
+            await loadTypes();
+            startPolling();
+        }
+
+        async function rejectJoke() {
+            if (!receipt) return;
+
+            const res = await fetch(`${apiBase}/moderated`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reject", receipt })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                statusEl.textContent = (data && data.error) ? `Error: ${data.error}` : "Reject failed";
+                return;
+            }
+
+            statusEl.textContent = "Rejected 🚫 Loading next…";
+            startPolling();
+        }
+
+        document.getElementById("submitBtn").addEventListener("click", submitModerated);
+        document.getElementById("rejectBtn").addEventListener("click", rejectJoke);
+
+        loadTypes().finally(startPolling);
+    </script>
+</body>
+
+</html>

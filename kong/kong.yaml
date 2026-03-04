@@ -1,0 +1,33 @@
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: joke-service
+    url: http://joke-service:3000
+    routes:
+      - name: joke-ui
+        paths: ["/joke"]
+        strip_path: true
+      - name: joke-api
+        paths: ["/joke-api"]
+        strip_path: true
+
+  - name: submit-service
+    url: http://submit-service:3200
+    routes:
+      - name: submit-ui
+        paths: ["/submit"]
+        strip_path: true
+      - name: submit-api
+        paths: ["/submit-api"]
+        strip_path: true
+
+  - name: moderate-service
+    url: http://moderate-service:3100
+    routes:
+      - name: moderate-ui
+        paths: ["/moderate"]
+        strip_path: true
+      - name: moderate-api
+        paths: ["/moderate-api"]
+        strip_path: true

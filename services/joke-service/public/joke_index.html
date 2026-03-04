@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Joke Service</title>
+    <style>
+        :root {
+            --bg: #0b0b0c;
+            --card: #121214;
+            --text: #f2f2f2;
+            --muted: #a6a6a6;
+            --line: #2a2a2f;
+        }
+
+        body {
+            margin: 0;
+            font-family: Segoe UI, system-ui, Arial;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        .nav {
+            position: sticky;
+            top: 0;
+            background: #0b0b0c;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .nav .inner {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 12px 16px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .nav a {
+            color: var(--text);
+            text-decoration: none;
+            padding: 8px 12px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: #0f0f12;
+        }
+
+        .nav a.active {
+            outline: 2px solid #ffffff33;
+        }
+
+        .wrap {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 22px 16px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            padding: 18px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 22px;
+        }
+
+        p {
+            margin: 0 0 16px;
+            color: var(--muted);
+        }
+
+        .row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        select,
+        input,
+        button {
+            border-radius: 12px;
+            border: 1px solid var(--line);
+            background: #0f0f12;
+            color: var(--text);
+            padding: 10px 12px;
+            font-size: 14px;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        button:hover {
+            filter: brightness(1.08);
+        }
+
+        .out {
+            margin-top: 14px;
+            display: grid;
+            gap: 10px;
+        }
+
+        .joke {
+            padding: 12px;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            background: #0f0f12;
+        }
+
+        .setup {
+            font-weight: 600;
+        }
+
+        .punch {
+            color: var(--muted);
+            margin-top: 6px;
+        }
+
+        .small {
+            font-size: 12px;
+            color: var(--muted);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="nav">
+        <div class="inner">
+            <a class="active" href="/joke">Joke</a>
+            <a href="/submit">Submit</a>
+            <a href="/moderate">Moderate</a>
+        </div>
+    </div>
+
+    <div class="wrap">
+        <div class="card">
+            <h1>Joke Service</h1>
+            <p>Fetch random jokes by type. Works both directly and through Kong.</p>
+
+            <div class="row">
+                <select id="typeSelect"></select>
+                <input id="count" type="number" min="1" max="20" value="1" />
+                <button id="btn">Get jokes</button>
+            </div>
+
+            <div class="small" id="status"></div>
+            <div class="out" id="out"></div>
+        </div>
+    </div>
+
+    <script>
+        const apiBase = location.pathname.startsWith("/joke") ? "/joke-api" : "";
+
+        const typeSelect = document.getElementById("typeSelect");
+        const out = document.getElementById("out");
+        const statusEl = document.getElementById("status");
+
+        async function loadTypes() {
+            statusEl.textContent = "Loading types...";
+            const res = await fetch(`${apiBase}/types`);
+            const data = await res.json();
+            typeSelect.innerHTML = (data.types || []).map(t => `<option value="${t}">${t}</option>`).join("");
+            statusEl.textContent = "Ready.";
+        }
+
+        async function loadJokes() {
+            out.innerHTML = "";
+            const type = typeSelect.value;
+            const count = Math.max(1, Math.min(20, parseInt(document.getElementById("count").value || "1", 10)));
+            statusEl.textContent = "Loading jokes...";
+            const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`);
+            const data = await res.json();
+
+            (data.jokes || []).forEach(j => {
+                const div = document.createElement("div");
+                div.className = "joke";
+                div.innerHTML = `<div class="setup">${j.setup}</div><div class="punch">${j.punchline}</div>`;
+                out.appendChild(div);
+            });
+
+            statusEl.textContent = `Done. (${(data.jokes || []).length} joke(s))`;
+        }
+
+        document.getElementById("btn").addEventListener("click", loadJokes);
+        loadTypes().catch(err => statusEl.textContent = "Failed to load types: " + err.message);
+    </script>
+</body>
+
+</html>
