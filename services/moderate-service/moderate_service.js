@@ -6,9 +6,45 @@ const fs = require("fs");
 const amqp = require("amqplib");
 
 const app = express();
+
 app.use(cors());
 app.use(express.json());
 app.use(express.static("public"));
+
+// ✅ IMPORTANT when running behind Kong
+app.set("trust proxy", true);
+
+// ======================
+// OpenID Connect (Google)
+// ======================
+const { auth, requiresAuth } = require("express-openid-connect");
+
+const OIDC_ENABLED = (process.env.OIDC_ENABLED || "true").toLowerCase() === "true";
+
+if (OIDC_ENABLED) {
+    app.set("trust proxy", true);
+
+    app.use(
+        auth({
+            authRequired: false,
+            auth0Logout: false,
+            secret: process.env.OIDC_SECRET,
+            baseURL: process.env.OIDC_BASE_URL,              // http://localhost/moderate
+            issuerBaseURL: process.env.OIDC_ISSUER_BASE_URL, // https://accounts.google.com
+            clientID: process.env.OIDC_CLIENT_ID,
+            clientSecret: process.env.OIDC_CLIENT_SECRET,
+            authorizationParams: {
+                response_type: "code",
+                scope: "openid profile email",
+            },
+            getLoginState: (req, optionss) => {
+                return { returnTo: `/moderate${optionss.returnTo || req.originalUrl}` };
+            }
+        })
+    );
+}
+
+const guard = OIDC_ENABLED ? requiresAuth() : (req, res, next) => next();
 
 const PORT = process.env.MODERATE_PORT || 3100;
 
@@ -55,7 +91,6 @@ const RABBIT_PASS = process.env.RABBITMQ_PASSWORD || "guest";
 const SUBMIT_QUEUE = process.env.SUBMIT_QUEUE || "submit_queue";
 const MODERATED_QUEUE = process.env.MODERATED_QUEUE || "moderated_queue";
 
-// Type update pub/sub exchange + this service’s unique queue
 const TYPE_UPDATE_EXCHANGE = process.env.TYPE_UPDATE_EXCHANGE || "type_update_exchange";
 const MOD_TYPE_UPDATE_QUEUE = process.env.MOD_TYPE_UPDATE_QUEUE || "mod_type_update";
 
@@ -66,7 +101,6 @@ let connection = null;
 let channel = null;
 let isRabbitConnected = false;
 
-// IMPORTANT: store the *actual* message object so ack works reliably
 let currentMsg = null;
 let currentJoke = null;
 
@@ -76,7 +110,7 @@ async function connectRabbitOnce() {
         port: RABBIT_PORT,
         username: RABBIT_USER,
         password: RABBIT_PASS,
-        heartbeat: 60
+        heartbeat: 60,
     });
 
     connection.on("error", () => {
@@ -91,16 +125,13 @@ async function connectRabbitOnce() {
 
     channel = await connection.createChannel();
 
-    // queues for ECST flow
     await channel.assertQueue(SUBMIT_QUEUE, { durable: true });
     await channel.assertQueue(MODERATED_QUEUE, { durable: true });
 
-    // pub/sub for type updates
     await channel.assertExchange(TYPE_UPDATE_EXCHANGE, "fanout", { durable: true });
     const q = await channel.assertQueue(MOD_TYPE_UPDATE_QUEUE, { durable: true });
     await channel.bindQueue(q.queue, TYPE_UPDATE_EXCHANGE, "");
 
-    // consume type_update events and update file cache
     await channel.consume(
         q.queue,
         (msg) => {
@@ -138,40 +169,38 @@ async function rabbitReconnectLoop() {
 }
 
 // ==============================
-// Routes (Option 4 requirements)
+// Routes
 // ==============================
 
-// UI
-app.get("/", (req, res) => {
+// ✅ UI (protected)
+app.get("/", guard, (req, res) => {
     res.sendFile(path.join(__dirname, "public", "moderate_index.html"));
 });
-
-// Health (useful for demo)
+// Health
 app.get("/health", (req, res) => {
     res.json({
         service: "moderate-service",
         status: "running",
-        rabbitmq: isRabbitConnected ? "connected" : "disconnected"
+        rabbitmq: isRabbitConnected ? "connected" : "disconnected",
     });
 });
 
-// 5c) GET /types: returns types from file cache
+// Types from file cache
 app.get("/types", (req, res) => {
     res.json({ types: readTypesFromFile() });
 });
 
-// 5a) GET /moderate: gets one joke from submit queue if available, else none
-app.get("/moderate", async (req, res) => {
+// GET /moderate (protected)
+app.get("/moderate", guard, async (req, res) => {
     if (!isRabbitConnected || !channel) {
         return res.status(503).json({ error: "RabbitMQ unavailable" });
     }
 
-    // If we already have one pending moderation, return it again
     if (currentMsg && currentJoke) {
         return res.json({
             available: true,
             receipt: String(currentMsg.fields.deliveryTag),
-            joke: currentJoke
+            joke: currentJoke,
         });
     }
 
@@ -186,7 +215,7 @@ app.get("/moderate", async (req, res) => {
         const joke = {
             setup: payload.setup || "",
             punchline: payload.punchline || "",
-            type: payload.type || ""
+            type: payload.type || "",
         };
 
         currentMsg = msg;
@@ -195,15 +224,15 @@ app.get("/moderate", async (req, res) => {
         return res.json({
             available: true,
             receipt: String(msg.fields.deliveryTag),
-            joke
+            joke,
         });
     } catch (err) {
         return res.status(500).json({ error: "Failed to read from submit queue", detail: err.message });
     }
 });
 
-// 5b) POST /moderated: submit or reject
-app.post("/moderated", async (req, res) => {
+// POST /moderated (protected)
+app.post("/moderated", guard, async (req, res) => {
     if (!isRabbitConnected || !channel) {
         return res.status(503).json({ error: "RabbitMQ unavailable" });
     }
@@ -211,7 +240,7 @@ app.post("/moderated", async (req, res) => {
     const { action, receipt, setup, punchline, type } = req.body || {};
 
     if (!currentMsg || !currentJoke) {
-        return res.status(400).json({ error: "No current joke to moderate. Refresh /moderate." });
+        return res.status(400).json({ error: "No current joke to moderate. Refresh." });
     }
 
     if (!receipt || String(currentMsg.fields.deliveryTag) !== String(receipt)) {
@@ -220,18 +249,16 @@ app.post("/moderated", async (req, res) => {
 
     try {
         if (action === "reject") {
-            // deletion = ack without publishing moderated event
             channel.ack(currentMsg);
             currentMsg = null;
             currentJoke = null;
             return res.json({ status: "rejected" });
         }
 
-        // submit
         if (!setup || !punchline || !type) {
             return res.status(400).json({
                 error: "Missing fields",
-                required: ["setup", "punchline", "type"]
+                required: ["setup", "punchline", "type"],
             });
         }
 
@@ -239,17 +266,14 @@ app.post("/moderated", async (req, res) => {
             setup: String(setup).trim(),
             punchline: String(punchline).trim(),
             type: String(type).trim(),
-            moderatedAt: new Date().toISOString()
+            moderatedAt: new Date().toISOString(),
         };
 
         channel.sendToQueue(MODERATED_QUEUE, Buffer.from(JSON.stringify(moderatedPayload)), {
-            persistent: true
+            persistent: true,
         });
 
-        // ack original submit message after publish
         channel.ack(currentMsg);
-
-        // optimistic type cache update
         mergeTypes([moderatedPayload.type]);
 
         currentMsg = null;
@@ -261,51 +285,11 @@ app.post("/moderated", async (req, res) => {
     }
 });
 
-// Start reconnect loop + server
+// Logout: clear app session & return to /moderate
+app.get("/logout", (req, res) => {
+    res.oidc.logout({ returnTo: process.env.OIDC_BASE_URL });
+});
+
+// Start
 rabbitReconnectLoop();
 app.listen(PORT, () => console.log(`✅ Moderate service running on port ${PORT}`));
-
-/*
-===========================================================
-OIDC AUTH (UNCOMMENT LATER)
-===========================================================
-
-1) npm install express-openid-connect
-2) Add these env vars:
-   OIDC_ENABLED=true
-   OIDC_SECRET=LONG_RANDOM_SECRET
-   OIDC_BASE_URL=http://localhost   (or your kong public URL)
-   OIDC_ISSUER_BASE_URL=https://YOUR_PROVIDER_DOMAIN
-   OIDC_CLIENT_ID=...
-   OIDC_CLIENT_SECRET=...
-
-3) Then UNCOMMENT the block below and wrap routes with guard.
-
-const { auth, requiresAuth } = require("express-openid-connect");
-
-const OIDC_ENABLED = (process.env.OIDC_ENABLED || "true").toLowerCase() === "true";
-if (OIDC_ENABLED) {
-  app.use(
-    auth({
-      authRequired: false,
-      auth0Logout: true,
-      secret: process.env.OIDC_SECRET,
-      baseURL: process.env.OIDC_BASE_URL,
-      issuerBaseURL: process.env.OIDC_ISSUER_BASE_URL,
-      clientID: process.env.OIDC_CLIENT_ID,
-      clientSecret: process.env.OIDC_CLIENT_SECRET,
-      authorizationParams: { response_type: "code", scope: "openid profile email" }
-    })
-  );
-}
-
-const guard = OIDC_ENABLED ? requiresAuth() : (req, res, next) => next();
-
-Then change:
-app.get("/", ...) -> app.get("/", guard, ...)
-app.get("/types", ...) -> app.get("/types", guard, ...)
-app.get("/moderate", ...) -> app.get("/moderate", guard, ...)
-app.post("/moderated", ...) -> app.post("/moderated", guard, ...)
-
-===========================================================
-*/

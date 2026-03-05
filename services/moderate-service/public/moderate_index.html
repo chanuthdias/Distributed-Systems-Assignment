@@ -35,6 +35,13 @@
             display: flex;
             gap: 10px;
             align-items: center;
+            justify-content: space-between;
+        }
+
+        .nav .left {
+            display: flex;
+            gap: 10px;
+            align-items: center;
         }
 
         .nav a {
@@ -146,9 +153,12 @@
 <body>
     <div class="nav">
         <div class="inner">
-            <a href="/joke">Joke</a>
-            <a href="/submit">Submit</a>
-            <a class="active" href="/moderate">Moderate</a>
+            <div class="left">
+                <a href="/joke">Joke</a>
+                <a href="/submit">Submit</a>
+                <a class="active" href="/moderate">Moderate</a>
+            </div>
+            <a href="/moderate/logout">Logout</a>
         </div>
     </div>
 
@@ -189,8 +199,6 @@
     </div>
 
     <script>
-        const apiBase = location.pathname.startsWith("/moderate") ? "/moderate-api" : "";
-
         const statusEl = document.getElementById("status");
         const setupEl = document.getElementById("setup");
         const punchEl = document.getElementById("punchline");
@@ -203,7 +211,7 @@
 
         async function loadTypes() {
             try {
-                const res = await fetch(`${apiBase}/types`);
+                const res = await fetch(`/moderate/types`);
                 const data = await res.json();
                 const types = data.types || [];
                 typeSelect.innerHTML = types.map(t => `<option value="${t}">${t}</option>`).join("");
@@ -237,7 +245,7 @@
 
         async function pollOnce() {
             try {
-                const res = await fetch(`${apiBase}/moderate`);
+                const res = await fetch(`/moderate/moderate`);
                 const data = await res.json();
 
                 if (!data.available) {
@@ -276,7 +284,7 @@
                 type: finalType
             };
 
-            const res = await fetch(`${apiBase}/moderated`, {
+            const res = await fetch(`/moderate/moderated`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)
@@ -296,7 +304,7 @@
         async function rejectJoke() {
             if (!receipt) return;
 
-            const res = await fetch(`${apiBase}/moderated`, {
+            const res = await fetch(`/moderate/moderated`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action: "reject", receipt })

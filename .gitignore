@@ -26,6 +26,12 @@ init.sql
 *.db
 *.sql
 
+# Other files
+rand.txt
+
+# Ignore Certificates (if any)
+**/certs/
+
 # IDE
 .vscode/
 .idea/
