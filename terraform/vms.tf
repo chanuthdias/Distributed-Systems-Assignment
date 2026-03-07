@@ -142,7 +142,7 @@ resource "azurerm_linux_virtual_machine" "vm1" {
       EOT
     )
 
-    init_sql_b64 = base64encode(file("${path.root}/database/init.sql"))
+    init_sql_b64 = base64encode(file("${path.root}/../database/init.sql"))
 
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm1.yml.tpl", {
       app_dir     = var.app_dir
@@ -287,7 +287,7 @@ resource "azurerm_linux_virtual_machine" "vm4" {
   }
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-vm4.yaml.tpl", {
-    app_dir = var.app_dir
+    app_dir                 = var.app_dir
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm4.yml.tpl", {}))
   }))
 }
@@ -322,10 +322,10 @@ resource "azurerm_linux_virtual_machine" "vm5" {
   }
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-kong.yaml.tpl", {
-    kong_dir              = var.kong_dir
-    domain_name           = var.domain_name
-    letsencrypt_email     = var.letsencrypt_email
-    kong_public_hostname  = var.domain_name != "" ? var.domain_name : azurerm_public_ip.kong_pip.ip_address
+    kong_dir             = var.kong_dir
+    domain_name          = var.domain_name
+    letsencrypt_email    = var.letsencrypt_email
+    kong_public_hostname = var.domain_name != "" ? var.domain_name : azurerm_public_ip.kong_pip.ip_address
 
     kong_declarative_yaml_b64 = base64encode(templatefile("${path.module}/templates/kong.yaml.tpl", {
       joke_upstream     = "http://${local.ip_vm1_joke_stack}:3000"
