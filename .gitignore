@@ -81,3 +81,15 @@ logs/
 **/db-data/
 **/mysql-data/
 **/data/
+
+# Terraform
+terraform/.terraform/
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
