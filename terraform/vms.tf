@@ -119,13 +119,13 @@ resource "azurerm_linux_virtual_machine" "vm1" {
       DB_HOST=db
       DB_PORT=3306
       DB_USER=root
-      DB_PASSWORD=Chanuth_MySql
+      DB_PASSWORD=${var.db_password}
       DB_NAME=jokedb
 
       MYSQL_HOST=db
       MYSQL_PORT=3306
       MYSQL_USER=root
-      MYSQL_PASSWORD=Chanuth_MySql
+      MYSQL_PASSWORD=${var.db_password}
       MYSQL_DATABASE=jokedb
 
       MONGO_HOST=mongo
@@ -142,9 +142,13 @@ resource "azurerm_linux_virtual_machine" "vm1" {
       EOT
     )
 
+    init_sql_b64 = base64encode(file("${path.root}/database/init.sql"))
+
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm1.yml.tpl", {
-      image_joke = "${azurerm_container_registry.acr.login_server}/${var.image_joke}"
-      image_etl  = "${azurerm_container_registry.acr.login_server}/${var.image_etl}"
+      app_dir     = var.app_dir
+      db_password = var.db_password
+      image_joke  = "${azurerm_container_registry.acr.login_server}/${var.image_joke}"
+      image_etl   = "${azurerm_container_registry.acr.login_server}/${var.image_etl}"
     }))
   }))
 }
@@ -318,10 +322,10 @@ resource "azurerm_linux_virtual_machine" "vm5" {
   }
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-kong.yaml.tpl", {
-    kong_dir           = var.kong_dir
-    domain_name        = var.domain_name
-    letsencrypt_email  = var.letsencrypt_email
-    kong_public_host   = var.domain_name != "" ? var.domain_name : azurerm_public_ip.kong_pip.ip_address
+    kong_dir              = var.kong_dir
+    domain_name           = var.domain_name
+    letsencrypt_email     = var.letsencrypt_email
+    kong_public_hostname  = var.domain_name != "" ? var.domain_name : azurerm_public_ip.kong_pip.ip_address
 
     kong_declarative_yaml_b64 = base64encode(templatefile("${path.module}/templates/kong.yaml.tpl", {
       joke_upstream     = "http://${local.ip_vm1_joke_stack}:3000"

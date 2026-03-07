@@ -46,6 +46,12 @@ variable "db_type" {
   }
 }
 
+variable "db_password" {
+  type      = string
+  sensitive = true
+  default   = "Chanuth_MySql"
+}
+
 variable "acr_name" {
   type        = string
   description = "ACR name must be globally unique and use lowercase letters/numbers only"
