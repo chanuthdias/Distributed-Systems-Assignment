@@ -4,10 +4,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 
 # Environment variables
 .env
@@ -17,19 +13,13 @@ yarn-error.log*
 compose.override.yml
 compose.local.yml
 compose.dev.yml
-compose.yml
 *.dockerignore
 
 # Database
-init.sql
 *.sqlite
 *.db
-*.sql
 
-# Other files
-rand.txt
-
-# Ignore Certificates (if any)
+# Certificates
 **/certs/
 
 # IDE
@@ -59,35 +49,25 @@ pids
 logs/
 *.log
 
-# Optional npm cache directory
+# npm cache
 .npm
 
-# Optional REPL history
+# Optional caches
 .node_repl_history
-
-# Optional stylelint cache
 .stylelintcache
-
-# Optional eslint cache
 .eslintcache
-
-# Optional jest cache
 .jest_cache/
-
-# Optional build cache
 .next/
 
-# Docker volumes (created by docker-compose)
+# Docker volumes
 **/db-data/
 **/mysql-data/
 **/data/
 
 # Terraform
-terraform/.terraform/
 **/.terraform/*
 *.tfstate
 *.tfstate.*
-.terraform.lock.hcl
 crash.log
 override.tf
 override.tf.json
