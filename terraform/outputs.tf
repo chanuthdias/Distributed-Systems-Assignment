@@ -1,16 +1,19 @@
-# outputs.tf
 output "kong_public_ip" {
-  description = "Public IP address of Kong VM"
   value       = azurerm_public_ip.kong_pip.ip_address
+  description = "Public IP of Kong VM"
 }
 
-output "vm_private_ips" {
-  description = "Private IP addresses of all VMs"
+output "gateway_url" {
+  value       = var.domain_name != "" ? "https://${var.domain_name}" : "https://${azurerm_public_ip.kong_pip.ip_address}"
+  description = "Main HTTPS entrypoint for the platform"
+}
+
+output "private_ips" {
   value = {
-    vm1 = azurerm_network_interface.vm1_nic.private_ip_address
-    vm2 = azurerm_network_interface.vm2_nic.private_ip_address
-    vm3 = azurerm_network_interface.vm3_nic.private_ip_address
-    vm4 = azurerm_network_interface.vm4_nic.private_ip_address
-    vm5 = azurerm_network_interface.vm5_nic.private_ip_address
+    vm1_joke_stack = local.ip_vm1_joke_stack
+    vm2_moderate   = local.ip_vm2_moderate
+    vm3_submit     = local.ip_vm3_submit
+    vm4_rabbitmq   = local.ip_vm4_rabbit
+    vm5_kong       = local.ip_vm5_kong
   }
 }

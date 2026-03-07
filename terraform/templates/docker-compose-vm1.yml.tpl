@@ -1,93 +1,48 @@
-version: '3.8'
+version: "3.7"
+
 services:
-  mysql:
+  db:
     image: mysql:8.0
-    container_name: mysql
+    container_name: db
     environment:
       MYSQL_ROOT_PASSWORD: Chanuth_MySql
       MYSQL_DATABASE: jokedb
-      MYSQL_ROOT_HOST: '%'
+      MYSQL_ROOT_HOST: "%"
     ports:
       - "3306:3306"
     volumes:
-      - mysql-data:/var/lib/mysql
-    networks:
-      default:
-        ipv4_address: 10.0.1.10
+      - db-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  mongodb:
-    image: mongo:6
-    container_name: mongodb
-    profiles: ["mongo"]
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo-data:/data/db
-    networks:
-      default:
-        ipv4_address: 10.0.1.11
+      retries: 10
+      start_period: 30s
     restart: unless-stopped
 
   joke-service:
-    build: ./joke-service
+    image: ${image_joke}
     container_name: joke-service
-    environment:
-      DB_HOST: 10.0.1.10
-      DB_PORT: 3306
-      DB_USER: root
-      DB_PASSWORD: Chanuth_MySql
-      DB_NAME: jokedb
-      DB_TYPE: ${db_type}
-      PORT_JOKE: 3000
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3000:3000"
-    depends_on:
-      mysql:
-        condition: service_healthy
-    networks:
-      default:
-        ipv4_address: 10.0.1.12
     restart: unless-stopped
 
   etl-service:
-    build: ./etl-service
+    image: ${image_etl}
     container_name: etl-service
-    environment:
-      DB_HOST: 10.0.1.10
-      DB_PORT: 3306
-      DB_USER: root
-      DB_PASSWORD: Chanuth_MySql
-      DB_NAME: jokedb
-      DB_TYPE: ${db_type}
-      RABBITMQ_HOST: ${rabbitmq_ip}
-      RABBITMQ_PORT: 5672
-      RABBITMQ_USER: guest
-      RABBITMQ_PASSWORD: guest
-      RABBITMQ_QUEUE: moderated_queue
-      PORT_ETL: 3300
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "3300:3300"
-    depends_on:
-      - mysql
-      - joke-service
-    networks:
-      default:
-        ipv4_address: 10.0.1.13
     restart: unless-stopped
 
-networks:
-  default:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: 10.0.1.0/28
-
 volumes:
-  mysql-data:
-  mongo-data:
+  db-data:
