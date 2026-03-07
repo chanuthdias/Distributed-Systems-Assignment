@@ -116,19 +116,19 @@ resource "azurerm_linux_virtual_machine" "vm1" {
     env_file_b64 = base64encode(<<-EOT
       DB_TYPE=${lower(var.db_type)}
 
-      DB_HOST=127.0.0.1
+      DB_HOST=db
       DB_PORT=3306
       DB_USER=root
       DB_PASSWORD=Chanuth_MySql
       DB_NAME=jokedb
 
-      MYSQL_HOST=127.0.0.1
+      MYSQL_HOST=db
       MYSQL_PORT=3306
       MYSQL_USER=root
       MYSQL_PASSWORD=Chanuth_MySql
       MYSQL_DATABASE=jokedb
 
-      MONGO_HOST=127.0.0.1
+      MONGO_HOST=mongo
       MONGO_PORT=27017
       MONGO_DATABASE=jokedb
 

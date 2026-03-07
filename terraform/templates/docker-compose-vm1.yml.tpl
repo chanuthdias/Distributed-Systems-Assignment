@@ -1,17 +1,16 @@
-version: "3.7"
-
 services:
   db:
     image: mysql:8.0
     container_name: db
     environment:
-      MYSQL_ROOT_PASSWORD: Chanuth_MySql
+      MYSQL_ROOT_PASSWORD: ${db_password}
       MYSQL_DATABASE: jokedb
       MYSQL_ROOT_HOST: "%"
     ports:
       - "3306:3306"
     volumes:
       - db-data:/var/lib/mysql
+      - ${app_dir}/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
       interval: 10s
@@ -40,8 +39,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "3300:3300"
     restart: unless-stopped
 
 volumes:

@@ -5,10 +5,11 @@ apt:
       source: deb [arch=amd64] https://download.docker.com/linux/ubuntu $RELEASE stable
       keyid: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
       keyserver: https://download.docker.com/linux/ubuntu/gpg
-      
+
 package_update: true
 packages:
-  - certbot
+  - ca-certificates
+  - curl
   - openssl
   - docker-ce
   - docker-ce-cli
@@ -16,7 +17,7 @@ packages:
   - docker-compose-plugin
 
 write_files:
-  - path: ${kong_dir}/declarative/kong.yaml
+  - path: ${kong_dir}/kong.yaml
     permissions: "0644"
     encoding: b64
     content: ${kong_declarative_yaml_b64}
@@ -26,38 +27,20 @@ write_files:
     encoding: b64
     content: ${docker_compose_yaml_b64}
 
-  - path: /usr/local/bin/kong-bootstrap.sh
+  - path: /usr/local/bin/kong-stack-start.sh
     permissions: "0755"
     content: |
       #!/usr/bin/env bash
-      set -euxo pipefail
-      mkdir -p ${kong_dir}/declarative ${kong_dir}/certs
-      chown -R azureuser:azureuser ${kong_dir}
-      until systemctl is-active --quiet docker; do sleep 2; done
-
-      DOMAIN_NAME="${domain_name}"
-      CERT_EMAIL="${letsencrypt_email}"
-
-      if [ -n "$DOMAIN_NAME" ] && [ -n "$CERT_EMAIL" ]; then
-        certbot certonly --standalone --non-interactive --agree-tos \
-          -m "$CERT_EMAIL" -d "$DOMAIN_NAME"
-
-        ln -sf /etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem ${kong_dir}/certs/kong.crt
-        ln -sf /etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem ${kong_dir}/certs/kong.key
-
-        cat >/etc/cron.d/certbot-kong-renew <<CRON
-        SHELL=/bin/bash
-        PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-        17 3 * * * root docker-compose -f ${kong_dir}/docker-compose.yml stop kong && certbot renew --quiet && docker-compose -f ${kong_dir}/docker-compose.yml up -d kong
-        CRON
-      else
+      set -e
+      mkdir -p ${kong_dir}/certs
+      if [ ! -f ${kong_dir}/certs/kong.crt ] || [ ! -f ${kong_dir}/certs/kong.key ]; then
         openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
           -keyout ${kong_dir}/certs/kong.key \
           -out ${kong_dir}/certs/kong.crt \
-          -subj "/CN=${kong_public_host}"
+          -subj "/CN=${kong_public_hostname}"
       fi
-
-      docker-compose -f ${kong_dir}/docker-compose.yml up -d --remove-orphans
+      cd ${kong_dir}
+      docker compose up -d
 
   - path: /etc/systemd/system/kong-compose.service
     permissions: "0644"
@@ -70,16 +53,16 @@ write_files:
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/usr/local/bin/kong-bootstrap.sh
-      ExecStop=/usr/bin/docker-compose -f ${kong_dir}/docker-compose.yml down
+      ExecStart=/usr/local/bin/kong-stack-start.sh
+      ExecStop=/usr/bin/docker compose -f ${kong_dir}/docker-compose.yml down
       TimeoutStartSec=0
 
       [Install]
       WantedBy=multi-user.target
 
 runcmd:
-  - mkdir -p ${kong_dir}/declarative ${kong_dir}/certs
-  - chown -R azureuser:azureuser ${kong_dir}
+  - mkdir -p ${kong_dir}
+  - chown -R azureuser:azureuser /home/azureuser
   - usermod -aG docker azureuser
   - systemctl enable docker
   - systemctl start docker

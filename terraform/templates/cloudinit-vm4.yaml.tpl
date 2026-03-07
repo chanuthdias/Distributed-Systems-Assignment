@@ -8,6 +8,8 @@ apt:
 
 package_update: true
 packages:
+  - ca-certificates
+  - curl
   - openssl
   - docker-ce
   - docker-ce-cli
@@ -24,18 +26,15 @@ write_files:
     permissions: "0755"
     content: |
       #!/usr/bin/env bash
-      set -euxo pipefail
-      mkdir -p ${app_dir}
-      chown -R azureuser:azureuser ${app_dir}
-      until systemctl is-active --quiet docker; do sleep 2; done
-      docker-compose -f ${app_dir}/docker-compose.yml pull
-      docker-compose -f ${app_dir}/docker-compose.yml up -d --remove-orphans
+      set -e
+      cd ${app_dir}
+      docker compose up -d
 
   - path: /etc/systemd/system/app-compose.service
     permissions: "0644"
     content: |
       [Unit]
-      Description=RabbitMQ Docker Compose Stack
+      Description=Application Docker Compose Stack
       Wants=network-online.target docker.service
       After=network-online.target docker.service cloud-final.service
 
@@ -43,7 +42,7 @@ write_files:
       Type=oneshot
       RemainAfterExit=yes
       ExecStart=/usr/local/bin/app-stack-start.sh
-      ExecStop=/usr/bin/docker-compose -f ${app_dir}/docker-compose.yml down
+      ExecStop=/usr/bin/docker compose -f ${app_dir}/docker-compose.yml down
       TimeoutStartSec=0
 
       [Install]
@@ -51,7 +50,7 @@ write_files:
 
 runcmd:
   - mkdir -p ${app_dir}
-  - chown -R azureuser:azureuser ${app_dir}
+  - chown -R azureuser:azureuser /home/azureuser
   - usermod -aG docker azureuser
   - systemctl enable docker
   - systemctl start docker

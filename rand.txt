@@ -28,6 +28,9 @@ change the private ip to loging to that VM =
 
 ssh -i "C:/Users/DELL/.ssh/azure_tf_ssh_key" -o ProxyCommand="ssh -i C:/Users/DELL/.ssh/azure_tf_ssh_key -W %h:%p azureuser@20.198.82.15" azureuser@10.20.1.11
 
+ssh -i "C:/Users/DELL/.ssh/azure_tf_ssh_key" -o ProxyCommand="ssh -i C:/Users/DELL/.ssh/azure_tf_ssh_key -W %h:%p azureuser@20.219.37.166" azureuser@10.20.1.12
+
+
 
 cd /opt 
 
@@ -40,3 +43,7 @@ cd /opt
 type this in terraform dir = az acr login --name jokeopt4acr12345
 
 configure images build and push to ACR repositories using github actions Docker image configuration to Azure Container registries -> repositories -> repository permision -> tokens
+
+to check the ACR account details
+
+az acr update -n jokeopt4acr12345 --admin-enabled true

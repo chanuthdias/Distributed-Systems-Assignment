@@ -8,6 +8,8 @@ apt:
 
 package_update: true
 packages:
+  - ca-certificates
+  - curl
   - openssl
   - docker-ce
   - docker-ce-cli
@@ -29,13 +31,11 @@ write_files:
     permissions: "0755"
     content: |
       #!/usr/bin/env bash
-      set -euxo pipefail
-      mkdir -p ${app_dir}
-      chown -R azureuser:azureuser ${app_dir}
-      until systemctl is-active --quiet docker; do sleep 2; done
+      set -e
+      cd ${app_dir}
       echo "${acr_password}" | docker login ${acr_login_server} -u "${acr_username}" --password-stdin
-      docker-compose -f ${app_dir}/docker-compose.yml pull
-      docker-compose -f ${app_dir}/docker-compose.yml up -d --remove-orphans
+      docker compose pull
+      docker compose up -d
 
   - path: /etc/systemd/system/app-compose.service
     permissions: "0644"
@@ -49,7 +49,7 @@ write_files:
       Type=oneshot
       RemainAfterExit=yes
       ExecStart=/usr/local/bin/app-stack-start.sh
-      ExecStop=/usr/bin/docker-compose -f ${app_dir}/docker-compose.yml down
+      ExecStop=/usr/bin/docker compose -f ${app_dir}/docker-compose.yml down
       TimeoutStartSec=0
 
       [Install]
@@ -57,7 +57,7 @@ write_files:
 
 runcmd:
   - mkdir -p ${app_dir}
-  - chown -R azureuser:azureuser ${app_dir}
+  - chown -R azureuser:azureuser /home/azureuser
   - usermod -aG docker azureuser
   - systemctl enable docker
   - systemctl start docker

@@ -1,5 +1,3 @@
-version: "3.7"
-
 services:
   kong:
     image: kong:3.5
@@ -12,7 +10,7 @@ services:
       KONG_PROXY_LISTEN: "0.0.0.0:8000, 0.0.0.0:8443 ssl"
       KONG_LOG_LEVEL: "info"
     volumes:
-      - ${kong_dir}/declarative:/kong/declarative:ro
+      - ${kong_dir}/kong.yaml:/kong/declarative/kong.yaml:ro
       - ${kong_dir}/certs:/kong/certs:ro
     ports:
       - "80:8000"

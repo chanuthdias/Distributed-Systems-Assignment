@@ -6,8 +6,6 @@ on:
     paths:
       - ".github/workflows/docker-image.yml"
       - "services/**"
-      - "package*.json"
-      - "Dockerfile"
   workflow_dispatch:
 
 permissions:
