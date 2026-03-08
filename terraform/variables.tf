@@ -54,13 +54,32 @@ variable "db_password" {
 
 variable "acr_name" {
   type        = string
-  description = "ACR name must be globally unique and use lowercase letters/numbers only"
+  description = "External ACR name"
   default     = "jokeopt4acr12345"
 }
 
-variable "acr_admin_enabled" {
-  type    = bool
-  default = true
+variable "acr_resource_group_name" {
+  type        = string
+  description = "Resource group that contains the external ACR"
+  default     = "joke-acr-rg"
+}
+
+variable "acr_login_server" {
+  type        = string
+  description = "External ACR login server"
+  default     = "jokeopt4acr12345.azurecr.io"
+}
+
+variable "acr_username" {
+  type        = string
+  description = "ACR admin username"
+  default     = "jokeopt4acr12345"
+}
+
+variable "acr_password" {
+  type        = string
+  description = "ACR admin password"
+  sensitive   = true
 }
 
 variable "image_joke" {
@@ -97,12 +116,12 @@ variable "kong_dir" {
 
 variable "domain_name" {
   type        = string
-  description = "Public DNS name pointing to the Kong public IP, e.g. joke.example.com. Leave empty to use self-signed certs. A bare host like joke-service will not work publicly without your own DNS/hosts mapping."
+  description = "Public DNS name pointing to the Kong public IP"
   default     = ""
 }
 
 variable "letsencrypt_email" {
   type        = string
-  description = "Email address used for Let's Encrypt registration when domain_name is set"
+  description = "Email address for Let's Encrypt when domain_name is set"
   default     = ""
 }

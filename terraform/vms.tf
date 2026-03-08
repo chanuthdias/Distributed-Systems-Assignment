@@ -109,9 +109,9 @@ resource "azurerm_linux_virtual_machine" "vm1" {
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-vm1.yaml.tpl", {
     app_dir          = var.app_dir
-    acr_login_server = azurerm_container_registry.acr.login_server
-    acr_username     = azurerm_container_registry.acr.admin_username
-    acr_password     = azurerm_container_registry.acr.admin_password
+    acr_login_server = var.acr_login_server
+    acr_username     = var.acr_username
+    acr_password     = var.acr_password
 
     env_file_b64 = base64encode(<<-EOT
       DB_TYPE=${lower(var.db_type)}
@@ -147,8 +147,8 @@ resource "azurerm_linux_virtual_machine" "vm1" {
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm1.yml.tpl", {
       app_dir     = var.app_dir
       db_password = var.db_password
-      image_joke  = "${azurerm_container_registry.acr.login_server}/${var.image_joke}"
-      image_etl   = "${azurerm_container_registry.acr.login_server}/${var.image_etl}"
+      image_joke  = "${var.acr_login_server}/${var.image_joke}"
+      image_etl   = "${var.acr_login_server}/${var.image_etl}"
     }))
   }))
 }
@@ -184,9 +184,9 @@ resource "azurerm_linux_virtual_machine" "vm2" {
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-vm2.yaml.tpl", {
     app_dir          = var.app_dir
-    acr_login_server = azurerm_container_registry.acr.login_server
-    acr_username     = azurerm_container_registry.acr.admin_username
-    acr_password     = azurerm_container_registry.acr.admin_password
+    acr_login_server = var.acr_login_server
+    acr_username     = var.acr_username
+    acr_password     = var.acr_password
 
     env_file_b64 = base64encode(<<-EOT
       RABBITMQ_HOST=${local.ip_vm4_rabbit}
@@ -201,7 +201,7 @@ resource "azurerm_linux_virtual_machine" "vm2" {
     )
 
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm2.yml.tpl", {
-      image_moderate = "${azurerm_container_registry.acr.login_server}/${var.image_moderate}"
+      image_moderate = "${var.acr_login_server}/${var.image_moderate}"
     }))
   }))
 }
@@ -237,9 +237,9 @@ resource "azurerm_linux_virtual_machine" "vm3" {
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-vm3.yaml.tpl", {
     app_dir          = var.app_dir
-    acr_login_server = azurerm_container_registry.acr.login_server
-    acr_username     = azurerm_container_registry.acr.admin_username
-    acr_password     = azurerm_container_registry.acr.admin_password
+    acr_login_server = var.acr_login_server
+    acr_username     = var.acr_username
+    acr_password     = var.acr_password
 
     env_file_b64 = base64encode(<<-EOT
       RABBITMQ_HOST=${local.ip_vm4_rabbit}
@@ -252,7 +252,7 @@ resource "azurerm_linux_virtual_machine" "vm3" {
     )
 
     docker_compose_yaml_b64 = base64encode(templatefile("${path.module}/templates/docker-compose-vm3.yml.tpl", {
-      image_submit = "${azurerm_container_registry.acr.login_server}/${var.image_submit}"
+      image_submit = "${var.acr_login_server}/${var.image_submit}"
     }))
   }))
 }

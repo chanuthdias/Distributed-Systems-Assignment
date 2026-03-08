@@ -28,8 +28,11 @@ change the private ip to loging to that VM =
 
 ssh -i "C:/Users/DELL/.ssh/azure_tf_ssh_key" -o ProxyCommand="ssh -i C:/Users/DELL/.ssh/azure_tf_ssh_key -W %h:%p azureuser@20.198.82.15" azureuser@10.20.1.11
 
-ssh -i "C:/Users/DELL/.ssh/azure_tf_ssh_key" -o ProxyCommand="ssh -i C:/Users/DELL/.ssh/azure_tf_ssh_key -W %h:%p azureuser@20.219.37.166" azureuser@10.20.1.12
+ssh -i "C:/Users/DELL/.ssh/azure_tf_ssh_key" -o ProxyCommand="ssh -i C:/Users/DELL/.ssh/azure_tf_ssh_key -W %h:%p azureuser@20.198.81.85" azureuser@10.10.1.10
 
+Remove specific host key with port (if using non-standard port)
+
+ssh-keygen -R 10.10.1.10
 
 
 cd /opt 
@@ -47,3 +50,10 @@ configure images build and push to ACR repositories using github actions Docker 
 to check the ACR account details
 
 az acr update -n jokeopt4acr12345 --admin-enabled true
+
+
+
+
+
+
+we did some changes now try terrafom apply in ./terrafom to check if everything is automated

@@ -16,6 +16,10 @@ packages:
   - docker-buildx-plugin
   - docker-compose-plugin
 
+bootcmd:
+  - mkdir -p ${kong_dir}
+  - mkdir -p ${kong_dir}/certs
+
 write_files:
   - path: ${kong_dir}/kong.yaml
     permissions: "0644"
@@ -31,7 +35,15 @@ write_files:
     permissions: "0755"
     content: |
       #!/usr/bin/env bash
-      set -e
+      set -euo pipefail
+
+      for i in $(seq 1 30); do
+        if docker info >/dev/null 2>&1; then
+          break
+        fi
+        sleep 5
+      done
+
       mkdir -p ${kong_dir}/certs
       if [ ! -f ${kong_dir}/certs/kong.crt ] || [ ! -f ${kong_dir}/certs/kong.key ]; then
         openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
@@ -39,8 +51,17 @@ write_files:
           -out ${kong_dir}/certs/kong.crt \
           -subj "/CN=${kong_public_hostname}"
       fi
+
       cd ${kong_dir}
       docker compose up -d
+
+  - path: /usr/local/bin/kong-stack-stop.sh
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      cd ${kong_dir}
+      docker compose down
 
   - path: /etc/systemd/system/kong-compose.service
     permissions: "0644"
@@ -48,20 +69,22 @@ write_files:
       [Unit]
       Description=Kong Docker Compose Stack
       Wants=network-online.target docker.service
-      After=network-online.target docker.service cloud-final.service
+      After=network-online.target docker.service
 
       [Service]
       Type=oneshot
       RemainAfterExit=yes
+      WorkingDirectory=${kong_dir}
       ExecStart=/usr/local/bin/kong-stack-start.sh
-      ExecStop=/usr/bin/docker compose -f ${kong_dir}/docker-compose.yml down
+      ExecStop=/usr/local/bin/kong-stack-stop.sh
+      Restart=on-failure
+      RestartSec=20
       TimeoutStartSec=0
 
       [Install]
       WantedBy=multi-user.target
 
 runcmd:
-  - mkdir -p ${kong_dir}
   - chown -R azureuser:azureuser /home/azureuser
   - usermod -aG docker azureuser
   - systemctl enable docker
