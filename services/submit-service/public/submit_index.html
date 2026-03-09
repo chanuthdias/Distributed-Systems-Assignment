@@ -201,6 +201,7 @@
         }
 
         input,
+        select,
         button,
         .out,
         .status-box,
@@ -215,12 +216,14 @@
             transition: 0.18s ease;
         }
 
-        input {
+        input,
+        select {
             min-height: 50px;
             padding: 0 15px;
         }
 
-        input:focus {
+        input:focus,
+        select:focus {
             border-color: rgba(255, 255, 255, 0.22);
             box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05);
         }
@@ -336,7 +339,7 @@
                 <div class="workspace-head">
                     <div>
                         <h2>Submit a new joke</h2>
-                        <p>Fill in all fields and send the joke to the queue.</p>
+                        <p>Select an existing type or add a new one, then submit the joke.</p>
                     </div>
                     <div class="status-badge">writer mode</div>
                 </div>
@@ -353,9 +356,17 @@
                         </div>
                     </div>
 
-                    <div class="field">
-                        <label for="type">Joke type</label>
-                        <input id="type" placeholder="e.g. dad, general, programming" />
+                    <div class="row">
+                        <div class="field">
+                            <label for="typeSelect">Select joke type</label>
+                            <select id="typeSelect">
+                                <option value="">-- Select an existing type --</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="newType">Or add a new joke type</label>
+                            <input id="newType" placeholder="e.g. knock-knock, sport" />
+                        </div>
                     </div>
 
                     <div class="field">
@@ -371,9 +382,9 @@
                     <div class="status-box" id="status">Ready to submit.</div>
                 </div>
 
-                <div id="typesHint" style="display:none;" class="side-card">
+                <div id="typesHint" class="side-card">
                     <div class="side-label">Existing types</div>
-                    <div class="hint-box" id="typesHintBox"></div>
+                    <div class="hint-box" id="typesHintBox">Loading types...</div>
                 </div>
 
                 <div class="side-card">
@@ -388,23 +399,36 @@
         const apiBase = location.pathname.startsWith("/submit") ? "/submit-api" : "";
         const statusEl = document.getElementById("status");
         const out = document.getElementById("out");
-        const typesHint = document.getElementById("typesHint");
         const typesHintBox = document.getElementById("typesHintBox");
+        const typeSelect = document.getElementById("typeSelect");
+        const newTypeInput = document.getElementById("newType");
 
-        async function loadTypesHint() {
+        async function loadTypes() {
             try {
                 const res = await fetch(`${apiBase}/types`);
                 const data = await res.json();
-                const types = data.types || [];
-                if (types.length) {
-                    typesHint.style.display = "block";
-                    typesHintBox.textContent = `Existing types (${data.source || "cache"}): ` + types.join(", ");
-                } else {
-                    typesHint.style.display = "none";
-                }
-            } catch {
-                typesHint.style.display = "none";
+                const types = Array.isArray(data.types) ? data.types : [];
+
+                typeSelect.innerHTML = `<option value="">-- Select an existing type --</option>`;
+                types.forEach(type => {
+                    const option = document.createElement("option");
+                    option.value = type;
+                    option.textContent = type;
+                    typeSelect.appendChild(option);
+                });
+
+                typesHintBox.textContent = types.length
+                    ? `Existing types (${data.source || "cache"}): ${types.join(", ")}`
+                    : "No types found yet.";
+            } catch (err) {
+                typesHintBox.textContent = "Could not load joke types.";
             }
+        }
+
+        function getFinalType() {
+            const selectedType = typeSelect.value.trim();
+            const newType = newTypeInput.value.trim();
+            return newType || selectedType;
         }
 
         async function submitJoke() {
@@ -413,29 +437,44 @@
             const payload = {
                 setup: document.getElementById("setup").value.trim(),
                 punchline: document.getElementById("punchline").value.trim(),
-                type: document.getElementById("type").value.trim()
+                type: getFinalType()
             };
 
             if (!payload.setup || !payload.punchline || !payload.type) {
-                statusEl.textContent = "Please fill setup, punchline, and type.";
+                statusEl.textContent = "Please fill setup, punchline, and select or enter a type.";
                 return;
             }
 
             statusEl.textContent = "Submitting...";
-            const res = await fetch(`${apiBase}/submit`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            });
 
-            const data = await res.json().catch(() => ({}));
-            out.textContent = JSON.stringify(data, null, 2);
-            statusEl.textContent = res.ok ? "Queued ✅" : "Failed ❌";
-            loadTypesHint();
+            try {
+                const res = await fetch(`${apiBase}/submit`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await res.json().catch(() => ({}));
+                out.textContent = JSON.stringify(data, null, 2);
+
+                if (res.ok) {
+                    statusEl.textContent = "Queued ✅";
+                    document.getElementById("setup").value = "";
+                    document.getElementById("punchline").value = "";
+                    document.getElementById("typeSelect").value = "";
+                    document.getElementById("newType").value = "";
+                    await loadTypes();
+                } else {
+                    statusEl.textContent = "Failed ❌";
+                }
+            } catch (err) {
+                statusEl.textContent = "Request failed ❌";
+                out.textContent = JSON.stringify({ error: err.message }, null, 2);
+            }
         }
 
         document.getElementById("btn").addEventListener("click", submitJoke);
-        loadTypesHint();
+        loadTypes();
     </script>
 </body>
 

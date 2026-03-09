@@ -22,6 +22,16 @@ services:
         paths: ["/submit-api"]
         strip_path: true
 
+  - name: submit-doc-service
+    url: http://submit-service:3200/doc
+    routes:
+      - name: submit-doc
+        paths: ["/submit/doc"]
+        strip_path: true
+      - name: submit-doc-root
+        paths: ["/doc"]
+        strip_path: true
+
   - name: moderate-service
     url: http://moderate-service:3100
     routes:

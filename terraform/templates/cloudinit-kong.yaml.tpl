@@ -92,3 +92,4 @@ runcmd:
   - systemctl daemon-reload
   - systemctl enable kong-compose.service
   - systemctl start kong-compose.service
+  - sh /usr/local/bin/kong-stack-start.sh

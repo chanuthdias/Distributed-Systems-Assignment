@@ -2,24 +2,20 @@
  * @swagger
  * tags:
  *   - name: Submission
- *     description: Asynchronous joke submission endpoints
+ *     description: Joke submission endpoints
+ *   - name: Discovery
+ *     description: Joke type discovery endpoints
+ *   - name: Monitoring
+ *     description: Health and status endpoints
  */
 
 /**
  * @swagger
  * /submit:
  *   post:
- *     summary: Submit a joke asynchronously
- *     description: |
- *       Accepts joke data and publishes it to RabbitMQ queue `submitted_jokes`.
- *       The service returns immediately without waiting for ETL processing.
- *
- *       Functional coverage:
- *       - F2.1 Asynchronous Submission
- *       - F2.2 Message Queue Integration
- *
+ *     summary: Submit a new joke
+ *     description: Submit a joke with setup, punchline, and type. The joke is queued through RabbitMQ for asynchronous processing.
  *     tags: [Submission]
- *
  *     requestBody:
  *       required: true
  *       content:
@@ -33,50 +29,31 @@
  *             properties:
  *               setup:
  *                 type: string
- *                 minLength: 5
- *                 maxLength: 255
- *                 example: Why don’t programmers like nature?
+ *                 example: Why did the student bring a ladder to class?
  *               punchline:
  *                 type: string
- *                 minLength: 3
- *                 maxLength: 255
- *                 example: It has too many bugs.
+ *                 example: Because they wanted to go to high school.
  *               type:
  *                 type: string
- *                 example: programming
- *
+ *                 example: school
  *     responses:
  *       201:
  *         description: Joke accepted and queued successfully
  *         content:
  *           application/json:
- *             example:
- *               message: Joke submitted successfully
- *               status: queued
- *
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 message:
+ *                   type: string
+ *                   example: Joke submitted successfully
+ *                 status:
+ *                   type: string
+ *                   example: queued
  *       400:
- *         description: Validation error (missing or invalid fields)
- *         content:
- *           application/json:
- *             example:
- *               error: Missing fields. All fields are required
- *
- *       409:
- *         description: Duplicate joke detected
- *         content:
- *           application/json:
- *             example:
- *               error: Duplicate joke
- *
- *       500:
- *         description: Internal server error
- */
-
-/**
- * @swagger
- * tags:
- *   - name: Discovery
- *     description: Joke discovery endpoints
+ *         description: Missing required fields
+ *       503:
+ *         description: RabbitMQ unavailable
  */
 
 /**
@@ -84,18 +61,23 @@
  * /types:
  *   get:
  *     summary: Get available joke types
+ *     description: Returns the list of joke types currently available in cache.
  *     tags: [Discovery]
  *     responses:
  *       200:
  *         description: List of available joke types
  *         content:
  *           application/json:
- *             example:
- *               - programming
- *               - general
- *               - knock-knock
- *       500:
- *         description: Failed to retrieve types
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 types:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 source:
+ *                   type: string
+ *                   example: cache
  */
 
 /**
@@ -103,17 +85,23 @@
  * /health:
  *   get:
  *     summary: Service health check
- *     description: Returns service status, RabbitMQ connection state, and last reconnection time.
+ *     description: Returns current service and RabbitMQ status.
  *     tags: [Monitoring]
  *     responses:
  *       200:
- *         description: Service healthy
+ *         description: Service status
  *         content:
  *           application/json:
- *             example:
- *               status: healthy
- *               rabbitmq: connected
- *               lastReconnect: 2026-02-22T10:22:31Z
- *       503:
- *         description: Service unhealthy
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 service:
+ *                   type: string
+ *                   example: submit-service
+ *                 status:
+ *                   type: string
+ *                   example: running
+ *                 rabbitmq:
+ *                   type: string
+ *                   example: connected
  */

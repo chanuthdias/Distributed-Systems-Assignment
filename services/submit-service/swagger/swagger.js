@@ -1,9 +1,9 @@
-const swaggerJSDoc = require('swagger-jsdoc');
-const swaggerDefinition = require('./swaggerDef');
+const swaggerJSDoc = require("swagger-jsdoc");
+const swaggerDefinition = require("./swaggerDef");
 
 const options = {
     definition: swaggerDefinition,
-    apis: ['./swagger/submitDocs.js'],
+    apis: ["./swagger/submitDocs.js"],
 };
 
 const swaggerSpec = swaggerJSDoc(options);
