@@ -4,53 +4,58 @@ const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
 const amqp = require("amqplib");
+const { auth, requiresAuth } = require("express-openid-connect");
 
 const app = express();
 
 app.use(cors());
 app.use(express.json());
 app.use(express.static("public"));
-
-// ✅ IMPORTANT when running behind Kong
 app.set("trust proxy", true);
 
-// ======================
-// OpenID Connect (Google)
-// ======================
-const { auth, requiresAuth } = require("express-openid-connect");
-
 const OIDC_ENABLED = (process.env.OIDC_ENABLED || "true").toLowerCase() === "true";
+const OIDC_COOKIE_SECURE = (process.env.OIDC_COOKIE_SECURE || "false").toLowerCase() === "true";
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+
+if (OIDC_ENABLED && !PUBLIC_BASE_URL) {
+    throw new Error("PUBLIC_BASE_URL must be set when OIDC_ENABLED=true");
+}
+
+const OIDC_BASE_URL = `${PUBLIC_BASE_URL}/moderate`;
 
 if (OIDC_ENABLED) {
-    app.set("trust proxy", true);
-
     app.use(
         auth({
             authRequired: false,
             auth0Logout: false,
             secret: process.env.OIDC_SECRET,
-            baseURL: process.env.OIDC_BASE_URL,              // http://localhost/moderate
-            issuerBaseURL: process.env.OIDC_ISSUER_BASE_URL, // https://accounts.google.com
+            baseURL: OIDC_BASE_URL,
+            issuerBaseURL: process.env.OIDC_ISSUER_BASE_URL,
             clientID: process.env.OIDC_CLIENT_ID,
             clientSecret: process.env.OIDC_CLIENT_SECRET,
+            session: {
+                rolling: false,
+                absoluteDuration: 60,
+                cookie: {
+                    httpOnly: true,
+                    sameSite: "Lax",
+                    secure: OIDC_COOKIE_SECURE,
+                },
+            },
             authorizationParams: {
                 response_type: "code",
                 scope: "openid profile email",
             },
-            getLoginState: (req, optionss) => {
-                return { returnTo: `/moderate${optionss.returnTo || req.originalUrl}` };
-            }
+            getLoginState: (req, options) => {
+                return { returnTo: `/moderate${options.returnTo || req.originalUrl}` };
+            },
         })
     );
 }
 
 const guard = OIDC_ENABLED ? requiresAuth() : (req, res, next) => next();
-
 const PORT = process.env.MODERATE_PORT || 3100;
 
-// ==============================
-// File cache for types (volume)
-// ==============================
 const CACHE_DIR = process.env.CACHE_DIR || "/app/cache";
 const TYPES_FILE = path.join(CACHE_DIR, "types.json");
 
@@ -59,30 +64,32 @@ if (!fs.existsSync(TYPES_FILE)) {
     fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: [] }, null, 2));
 }
 
+function normalizeTypes(types) {
+    return Array.from(
+        new Set((types || []).map((t) => String(t || "").trim()).filter(Boolean))
+    ).sort();
+}
+
 function readTypesFromFile() {
     try {
         const json = JSON.parse(fs.readFileSync(TYPES_FILE, "utf-8"));
-        const types = Array.isArray(json.types) ? json.types : [];
-        return types.filter(Boolean).sort();
+        return normalizeTypes(json.types);
     } catch {
         return [];
     }
 }
 
 function writeTypesToFile(types) {
-    const cleaned = Array.from(new Set((types || []).filter(Boolean))).sort();
-    fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: cleaned }, null, 2));
+    fs.writeFileSync(
+        TYPES_FILE,
+        JSON.stringify({ types: normalizeTypes(types) }, null, 2)
+    );
 }
 
 function mergeTypes(newTypes) {
-    const current = readTypesFromFile();
-    const merged = Array.from(new Set([...current, ...(newTypes || [])])).sort();
-    writeTypesToFile(merged);
+    writeTypesToFile([...readTypesFromFile(), ...(newTypes || [])]);
 }
 
-// ==============================
-// RabbitMQ config (ECST)
-// ==============================
 const RABBIT_HOST = process.env.RABBITMQ_HOST || "rabbitmq";
 const RABBIT_PORT = Number(process.env.RABBITMQ_PORT || 5672);
 const RABBIT_USER = process.env.RABBITMQ_USER || "guest";
@@ -90,13 +97,9 @@ const RABBIT_PASS = process.env.RABBITMQ_PASSWORD || "guest";
 
 const SUBMIT_QUEUE = process.env.SUBMIT_QUEUE || "submit_queue";
 const MODERATED_QUEUE = process.env.MODERATED_QUEUE || "moderated_queue";
-
 const TYPE_UPDATE_EXCHANGE = process.env.TYPE_UPDATE_EXCHANGE || "type_update_exchange";
 const MOD_TYPE_UPDATE_QUEUE = process.env.MOD_TYPE_UPDATE_QUEUE || "mod_type_update";
 
-// ==============================
-// Rabbit state + reconnect
-// ==============================
 let connection = null;
 let channel = null;
 let isRabbitConnected = false;
@@ -141,7 +144,6 @@ async function connectRabbitOnce() {
                 if (payload.type) mergeTypes([payload.type]);
                 if (Array.isArray(payload.types)) mergeTypes(payload.types);
             } catch {
-                // ignore malformed
             } finally {
                 channel.ack(msg);
             }
@@ -168,29 +170,25 @@ async function rabbitReconnectLoop() {
     }
 }
 
-// ==============================
-// Routes
-// ==============================
-
-// ✅ UI (protected)
 app.get("/", guard, (req, res) => {
     res.sendFile(path.join(__dirname, "public", "moderate_index.html"));
 });
-// Health
+
 app.get("/health", (req, res) => {
     res.json({
         service: "moderate-service",
         status: "running",
         rabbitmq: isRabbitConnected ? "connected" : "disconnected",
+        oidc_enabled: OIDC_ENABLED,
+        oidc_base_url: OIDC_ENABLED ? OIDC_BASE_URL : null,
     });
 });
 
-// Types from file cache
 app.get("/types", (req, res) => {
+    res.set("Cache-Control", "no-store");
     res.json({ types: readTypesFromFile() });
 });
 
-// GET /moderate (protected)
 app.get("/moderate", guard, async (req, res) => {
     if (!isRabbitConnected || !channel) {
         return res.status(503).json({ error: "RabbitMQ unavailable" });
@@ -213,9 +211,9 @@ app.get("/moderate", guard, async (req, res) => {
 
         const payload = JSON.parse(msg.content.toString());
         const joke = {
-            setup: payload.setup || "",
-            punchline: payload.punchline || "",
-            type: payload.type || "",
+            setup: String(payload.setup || "").trim(),
+            punchline: String(payload.punchline || "").trim(),
+            type: String(payload.type || "").trim(),
         };
 
         currentMsg = msg;
@@ -227,11 +225,13 @@ app.get("/moderate", guard, async (req, res) => {
             joke,
         });
     } catch (err) {
-        return res.status(500).json({ error: "Failed to read from submit queue", detail: err.message });
+        return res.status(500).json({
+            error: "Failed to read from submit queue",
+            detail: err.message,
+        });
     }
 });
 
-// POST /moderated (protected)
 app.post("/moderated", guard, async (req, res) => {
     if (!isRabbitConnected || !channel) {
         return res.status(503).json({ error: "RabbitMQ unavailable" });
@@ -255,7 +255,11 @@ app.post("/moderated", guard, async (req, res) => {
             return res.json({ status: "rejected" });
         }
 
-        if (!setup || !punchline || !type) {
+        const cleanSetup = String(setup || "").trim();
+        const cleanPunchline = String(punchline || "").trim();
+        const cleanType = String(type || "").trim();
+
+        if (!cleanSetup || !cleanPunchline || !cleanType) {
             return res.status(400).json({
                 error: "Missing fields",
                 required: ["setup", "punchline", "type"],
@@ -263,15 +267,17 @@ app.post("/moderated", guard, async (req, res) => {
         }
 
         const moderatedPayload = {
-            setup: String(setup).trim(),
-            punchline: String(punchline).trim(),
-            type: String(type).trim(),
+            setup: cleanSetup,
+            punchline: cleanPunchline,
+            type: cleanType,
             moderatedAt: new Date().toISOString(),
         };
 
-        channel.sendToQueue(MODERATED_QUEUE, Buffer.from(JSON.stringify(moderatedPayload)), {
-            persistent: true,
-        });
+        channel.sendToQueue(
+            MODERATED_QUEUE,
+            Buffer.from(JSON.stringify(moderatedPayload)),
+            { persistent: true }
+        );
 
         channel.ack(currentMsg);
         mergeTypes([moderatedPayload.type]);
@@ -285,11 +291,7 @@ app.post("/moderated", guard, async (req, res) => {
     }
 });
 
-// Logout: clear app session & return to /moderate
-app.get("/logout", (req, res) => {
-    res.oidc.logout({ returnTo: process.env.OIDC_BASE_URL });
-});
-
-// Start
 rabbitReconnectLoop();
-app.listen(PORT, () => console.log(`✅ Moderate service running on port ${PORT}`));
+app.listen(PORT, "0.0.0.0", () => {
+    console.log(`✅ Moderate service running on port ${PORT}`);
+});

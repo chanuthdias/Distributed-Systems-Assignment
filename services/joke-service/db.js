@@ -19,13 +19,27 @@ async function initDB() {
             connectionLimit: 10,
             waitForConnections: true,
         });
+
         await mysqlPool.query("SELECT 1");
+
+        // Ensure types table exists
+        await mysqlPool.query(`
+            CREATE TABLE IF NOT EXISTS types (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(50) NOT NULL UNIQUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        `);
+
         console.log("✅ Joke Service MySQL connected");
     } else {
         const url = `mongodb://${process.env.MONGO_HOST}:${process.env.MONGO_PORT || 27017}`;
         mongoClient = new MongoClient(url);
         await mongoClient.connect();
         mongoDb = mongoClient.db(process.env.MONGO_DATABASE || "jokedb");
+
+        await mongoDb.collection("types").createIndex({ name: 1 }, { unique: true });
+
         console.log("✅ Joke Service MongoDB connected");
     }
 }
@@ -33,29 +47,44 @@ async function initDB() {
 async function getTypes() {
     if (dbType === "mysql") {
         const [rows] = await mysqlPool.query(
-            'SELECT DISTINCT type FROM jokes WHERE type IS NOT NULL AND type != "" ORDER BY type'
+            "SELECT name FROM types WHERE name IS NOT NULL AND name != '' ORDER BY name"
         );
-        return rows.map((r) => r.type);
+        return rows.map((r) => r.name);
     } else {
-        const types = await mongoDb.collection("jokes").distinct("type");
+        const types = await mongoDb.collection("types").distinct("name");
         return (types || []).filter(Boolean).sort();
     }
 }
 
 async function getRandomJokes(type, count = 1) {
+    const cleanType = String(type || "").trim();
+    const safeCount = Number.isInteger(count) ? count : parseInt(count || "1", 10);
+
     if (dbType === "mysql") {
         const [rows] = await mysqlPool.query(
             "SELECT setup, punchline, type FROM jokes WHERE type = ? ORDER BY RAND() LIMIT ?",
-            [type, count]
+            [cleanType, Math.max(1, Math.min(20, safeCount || 1))]
         );
         return rows;
     } else {
         const docs = await mongoDb
             .collection("jokes")
-            .aggregate([{ $match: { type } }, { $sample: { size: count } }])
+            .aggregate([
+                { $match: { type: cleanType } },
+                { $sample: { size: Math.max(1, Math.min(20, safeCount || 1)) } }
+            ])
             .toArray();
-        return docs.map((d) => ({ setup: d.setup, punchline: d.punchline, type: d.type }));
+
+        return docs.map((d) => ({
+            setup: d.setup,
+            punchline: d.punchline,
+            type: d.type,
+        }));
     }
 }
 
-module.exports = { initDB, getTypes, getRandomJokes };
+module.exports = {
+    initDB,
+    getTypes,
+    getRandomJokes,
+};

@@ -6,38 +6,50 @@ services:
     url: http://joke-service:3000
     routes:
       - name: joke-ui
-        paths: ["/joke"]
+        paths:
+          - /joke
         strip_path: true
       - name: joke-api
-        paths: ["/joke-api"]
+        paths:
+          - /joke-api
         strip_path: true
 
   - name: submit-service
     url: http://submit-service:3200
     routes:
       - name: submit-ui
-        paths: ["/submit"]
+        paths:
+          - /submit
         strip_path: true
       - name: submit-api
-        paths: ["/submit-api"]
+        paths:
+          - /submit-api
         strip_path: true
 
   - name: submit-doc-service
     url: http://submit-service:3200/doc
     routes:
       - name: submit-doc
-        paths: ["/submit/doc"]
+        paths:
+          - /submit/doc
+        strip_path: true
+      - name: submit-docs
+        paths:
+          - /docs
         strip_path: true
       - name: submit-doc-root
-        paths: ["/doc"]
+        paths:
+          - /doc
         strip_path: true
 
   - name: moderate-service
     url: http://moderate-service:3100
     routes:
       - name: moderate-ui
-        paths: ["/moderate"]
+        paths:
+          - /moderate
         strip_path: true
       - name: moderate-api
-        paths: ["/moderate-api"]
+        paths:
+          - /moderate-api
         strip_path: true

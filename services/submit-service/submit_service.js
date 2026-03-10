@@ -22,6 +22,7 @@ const CACHE_DIR = process.env.CACHE_DIR || "/app/cache";
 const TYPES_FILE = path.join(CACHE_DIR, "types.json");
 
 fs.mkdirSync(CACHE_DIR, { recursive: true });
+
 if (!fs.existsSync(TYPES_FILE)) {
     fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: [] }, null, 2));
 }
@@ -30,7 +31,9 @@ function readTypesFromFile() {
     try {
         const json = JSON.parse(fs.readFileSync(TYPES_FILE, "utf-8"));
         const types = Array.isArray(json.types) ? json.types : [];
-        return Array.from(new Set(types.map(t => String(t).trim()).filter(Boolean))).sort();
+        return Array.from(
+            new Set(types.map((t) => String(t).trim()).filter(Boolean))
+        ).sort();
     } catch {
         return [];
     }
@@ -38,17 +41,20 @@ function readTypesFromFile() {
 
 function writeTypesToFile(types) {
     const cleaned = Array.from(
-        new Set((types || []).map(t => String(t).trim()).filter(Boolean))
+        new Set((types || []).map((t) => String(t).trim()).filter(Boolean))
     ).sort();
+
     fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: cleaned }, null, 2));
 }
 
 function mergeTypes(newTypes) {
     const merged = Array.from(
-        new Set([...readTypesFromFile(), ...(newTypes || [])]
-            .map(t => String(t).trim())
-            .filter(Boolean))
+        new Set([
+            ...readTypesFromFile(),
+            ...(newTypes || []),
+        ].map((t) => String(t).trim()).filter(Boolean))
     ).sort();
+
     writeTypesToFile(merged);
 }
 
@@ -120,11 +126,14 @@ async function connectRabbitOnce() {
         q.queue,
         (msg) => {
             if (!msg) return;
+
             try {
                 const payload = JSON.parse(msg.content.toString());
+
                 if (payload?.type) mergeTypes([payload.type]);
                 if (Array.isArray(payload?.types)) mergeTypes(payload.types);
-            } catch {
+            } catch (err) {
+                console.error("❌ Failed to process type update:", err.message);
             } finally {
                 channel.ack(msg);
             }
@@ -147,7 +156,8 @@ async function rabbitReconnectLoop() {
                 console.log("❌ RabbitMQ connect failed (submit-service):", err.message);
             }
         }
-        await new Promise((r) => setTimeout(r, 5000));
+
+        await new Promise((resolve) => setTimeout(resolve, 5000));
     }
 }
 
@@ -205,14 +215,28 @@ app.post("/submit", async (req, res) => {
         return res.status(503).json({ error: "RabbitMQ unavailable" });
     }
 
-    const payload = {
-        setup,
-        punchline,
-        type,
-        submittedAt: new Date().toISOString(),
-    };
-
     try {
+        if (isDbConnected) {
+            const exists = await db.jokeExists(setup, punchline);
+
+            if (exists) {
+                return res.status(409).json({
+                    error: "Joke already exists",
+                    message: "This joke already exists in the database.",
+                    joke: { setup, punchline },
+                });
+            }
+
+            await db.ensureTypeExists(type);
+        }
+
+        const payload = {
+            setup,
+            punchline,
+            type,
+            submittedAt: new Date().toISOString(),
+        };
+
         channel.sendToQueue(
             SUBMIT_QUEUE,
             Buffer.from(JSON.stringify(payload)),
@@ -227,17 +251,22 @@ app.post("/submit", async (req, res) => {
             joke: payload,
         });
     } catch (err) {
-        isRabbitConnected = false;
-        channel = null;
-        return res.status(503).json({ error: "RabbitMQ unavailable" });
+        console.error("❌ Submit failed:", err.message);
+        return res.status(500).json({
+            error: "Failed to submit joke",
+            details: err.message,
+        });
     }
 });
 
-// direct docs route for the service itself
+// Swagger route
 app.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
+// Start app
 (async () => {
     await initializeDatabase();
     rabbitReconnectLoop();
-    app.listen(PORT, () => console.log(`✅ Submit service running on port ${PORT}`));
+    app.listen(PORT, "0.0.0.0", () => {
+        console.log(`✅ Submit service running on port ${PORT}`);
+    });
 })();

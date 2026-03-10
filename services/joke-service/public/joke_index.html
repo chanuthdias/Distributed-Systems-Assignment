@@ -137,74 +137,11 @@
             gap: 24px;
         }
 
-        .hero {
-            display: grid;
-            grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
-            gap: 24px;
-        }
-
         .panel {
             background: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0.015) 100%), var(--panel);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 26px;
             box-shadow: var(--shadow);
-        }
-
-        .hero-main {
-            padding: 28px;
-        }
-
-        .eyebrow {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 12px;
-            color: var(--muted);
-            padding: 7px 10px;
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            margin-bottom: 16px;
-        }
-
-        h1 {
-            margin: 0;
-            font-size: clamp(30px, 4vw, 42px);
-            line-height: 1.08;
-            letter-spacing: -0.03em;
-        }
-
-        .subtitle {
-            margin: 14px 0 0;
-            color: var(--muted);
-            font-size: 15px;
-            line-height: 1.7;
-            max-width: 58ch;
-        }
-
-        .hero-side {
-            padding: 22px;
-            display: grid;
-            gap: 14px;
-            align-content: start;
-        }
-
-        .mini-card {
-            padding: 16px;
-            border-radius: 18px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-        }
-
-        .mini-card .label {
-            font-size: 12px;
-            color: var(--muted);
-            margin-bottom: 6px;
-        }
-
-        .mini-card .value {
-            font-size: 15px;
-            line-height: 1.6;
         }
 
         .workspace {
@@ -372,10 +309,6 @@
         }
 
         @media (max-width: 900px) {
-            .hero {
-                grid-template-columns: 1fr;
-            }
-
             .controls {
                 grid-template-columns: 1fr;
             }
@@ -404,8 +337,6 @@
                 padding-top: 22px;
             }
 
-            .hero-main,
-            .hero-side,
             .workspace {
                 padding: 18px;
             }
@@ -436,7 +367,6 @@
     </div>
 
     <main class="page">
-
         <section class="panel workspace">
             <div class="workspace-head">
                 <div>
@@ -476,16 +406,28 @@
 
     <script>
         const apiBase = location.pathname.startsWith("/joke") ? "/joke-api" : "";
-
         const typeSelect = document.getElementById("typeSelect");
         const out = document.getElementById("out");
         const statusEl = document.getElementById("status");
 
         async function loadTypes() {
             statusEl.textContent = "Loading types...";
-            const res = await fetch(`${apiBase}/types`);
+            out.innerHTML = `<div class="empty">No jokes loaded yet.</div>`;
+
+            const res = await fetch(`${apiBase}/types`, { cache: "no-store" });
             const data = await res.json();
-            typeSelect.innerHTML = (data.types || []).map(t => `<option value="${t}">${t}</option>`).join("");
+
+            const types = Array.isArray(data.types) ? data.types : [];
+            if (!types.length) {
+                typeSelect.innerHTML = `<option value="">No types available</option>`;
+                statusEl.textContent = "No types found.";
+                return;
+            }
+
+            typeSelect.innerHTML = types
+                .map(t => `<option value="${t}">${t}</option>`)
+                .join("");
+
             statusEl.textContent = "Ready.";
         }
 
@@ -494,13 +436,32 @@
             const type = typeSelect.value;
             const count = Math.max(1, Math.min(20, parseInt(document.getElementById("count").value || "1", 10)));
             statusEl.textContent = "Loading jokes...";
-            const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`);
+
+            if (!type) {
+                out.innerHTML = `<div class="empty">Please select a joke type first.</div>`;
+                statusEl.textContent = "Waiting for selection.";
+                return;
+            }
+
+            const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`, { cache: "no-store" });
             const data = await res.json();
+
+            if (!res.ok) {
+                out.innerHTML = `<div class="empty">${data.error || "Failed to load jokes."}</div>`;
+                statusEl.textContent = "Request failed.";
+                return;
+            }
 
             (data.jokes || []).forEach(j => {
                 const div = document.createElement("div");
                 div.className = "joke";
-                div.innerHTML = `<div class="joke-top"><span class="joke-badge">${type || "joke"}</span></div><div class="setup">${j.setup}</div><div class="punch">${j.punchline}</div>`;
+                div.innerHTML = `
+                    <div class="joke-top">
+                        <span class="joke-badge">${j.type || type || "joke"}</span>
+                    </div>
+                    <div class="setup">${j.setup}</div>
+                    <div class="punch">${j.punchline}</div>
+                `;
                 out.appendChild(div);
             });
 
@@ -512,7 +473,10 @@
         }
 
         document.getElementById("btn").addEventListener("click", loadJokes);
-        loadTypes().catch(err => statusEl.textContent = "Failed to load types: " + err.message);
+        loadTypes().catch(err => {
+            statusEl.textContent = "Failed to load types: " + err.message;
+            typeSelect.innerHTML = `<option value="">Error loading types</option>`;
+        });
     </script>
 </body>
 

@@ -418,7 +418,7 @@
                 });
 
                 typesHintBox.textContent = types.length
-                    ? `Existing types (${data.source || "cache"}): ${types.join(", ")}`
+                    ? `Existing types: ${types.join(", ")}`
                     : "No types found yet.";
             } catch (err) {
                 typesHintBox.textContent = "Could not load joke types.";
