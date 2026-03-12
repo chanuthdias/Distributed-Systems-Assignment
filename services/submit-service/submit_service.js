@@ -43,7 +43,6 @@ function writeTypesToFile(types) {
     const cleaned = Array.from(
         new Set((types || []).map((t) => String(t).trim()).filter(Boolean))
     ).sort();
-
     fs.writeFileSync(TYPES_FILE, JSON.stringify({ types: cleaned }, null, 2));
 }
 
@@ -54,12 +53,11 @@ function mergeTypes(newTypes) {
             ...(newTypes || []),
         ].map((t) => String(t).trim()).filter(Boolean))
     ).sort();
-
     writeTypesToFile(merged);
 }
 
 // ==============================
-// FIX: Fetch types from joke microservice via HTTP
+// Fetch types from joke microservice via HTTP
 // ==============================
 const JOKE_SERVICE_URL = process.env.JOKE_SERVICE_URL || "http://joke-service:3000";
 
@@ -74,7 +72,6 @@ async function fetchTypesFromJokeService() {
         });
 
         clearTimeout(timeout);
-
         if (!res.ok) throw new Error(`Joke service returned ${res.status}`);
 
         const data = await res.json();
@@ -89,6 +86,33 @@ async function fetchTypesFromJokeService() {
     } catch (err) {
         console.log(`⚠️ Could not reach joke service: ${err.message}. Using cache.`);
         return null;
+    }
+}
+
+// ==============================
+// Check duplicate via joke service HTTP
+// ==============================
+async function checkDuplicateViaJokeService(setup, punchline) {
+    try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+
+        const res = await fetch(`${JOKE_SERVICE_URL}/joke/any?count=20`, {
+            signal: controller.signal,
+            headers: { "Accept": "application/json" },
+        });
+
+        clearTimeout(timeout);
+        if (!res.ok) return false;
+
+        const data = await res.json();
+        const jokes = Array.isArray(data.jokes) ? data.jokes : [];
+
+        return jokes.some(
+            (j) => j.setup === setup && j.punchline === punchline
+        );
+    } catch {
+        return false;
     }
 }
 
@@ -125,7 +149,7 @@ async function initializeDatabase() {
         console.log("✅ Submit service DB initialized");
     } catch (err) {
         isDbConnected = false;
-        console.error("❌ Submit service DB init failed:", err.message);
+        console.log("ℹ️ No local DB — duplicate check will use joke service HTTP");
     }
 }
 
@@ -138,15 +162,8 @@ async function connectRabbitOnce() {
         heartbeat: 60,
     });
 
-    connection.on("error", () => {
-        isRabbitConnected = false;
-    });
-
-    connection.on("close", () => {
-        isRabbitConnected = false;
-        channel = null;
-        connection = null;
-    });
+    connection.on("error", () => { isRabbitConnected = false; });
+    connection.on("close", () => { isRabbitConnected = false; channel = null; connection = null; });
 
     channel = await connection.createChannel();
 
@@ -160,10 +177,8 @@ async function connectRabbitOnce() {
         q.queue,
         (msg) => {
             if (!msg) return;
-
             try {
                 const payload = JSON.parse(msg.content.toString());
-
                 if (payload?.type) mergeTypes([payload.type]);
                 if (Array.isArray(payload?.types)) mergeTypes(payload.types);
             } catch (err) {
@@ -183,15 +198,13 @@ async function rabbitReconnectLoop() {
     for (; ;) {
         if (!isRabbitConnected) {
             try {
-                console.log("🔁 Trying to connect to RabbitMQ (submit-service)...");
                 await connectRabbitOnce();
             } catch (err) {
                 isRabbitConnected = false;
-                console.log("❌ RabbitMQ connect failed (submit-service):", err.message);
+                console.log("❌ RabbitMQ connect failed:", err.message);
             }
         }
-
-        await new Promise((resolve) => setTimeout(resolve, 5000));
+        await new Promise((r) => setTimeout(r, 5000));
     }
 }
 
@@ -211,38 +224,22 @@ app.get("/health", (req, res) => {
     });
 });
 
-/* FIX: /types now fetches from joke service first, falls back to cache */
 app.get("/types", async (req, res) => {
     try {
-        // Try to fetch types from joke microservice via HTTP
         const jokeTypes = await fetchTypesFromJokeService();
 
         if (jokeTypes !== null) {
-            // Successfully fetched from joke service - cache is already updated
-            return res.json({
-                types: readTypesFromFile(),
-                source: "joke-service",
-            });
+            return res.json({ types: readTypesFromFile(), source: "joke-service" });
         }
 
-        // Joke service unreachable - fall back to file cache
-        // Also try local DB if available
         if (isDbConnected) {
             const dbTypes = await db.getTypes().catch(() => []);
-            if (Array.isArray(dbTypes) && dbTypes.length) {
-                mergeTypes(dbTypes);
-            }
+            if (Array.isArray(dbTypes) && dbTypes.length) mergeTypes(dbTypes);
         }
 
-        return res.json({
-            types: readTypesFromFile(),
-            source: "cache",
-        });
+        return res.json({ types: readTypesFromFile(), source: "cache" });
     } catch (err) {
-        return res.status(500).json({
-            error: "Failed to load joke types",
-            details: err.message,
-        });
+        return res.status(500).json({ error: "Failed to load joke types", details: err.message });
     }
 });
 
@@ -264,9 +261,9 @@ app.post("/submit", async (req, res) => {
     }
 
     try {
+        // Duplicate check: local DB first, then joke service HTTP fallback
         if (isDbConnected) {
             const exists = await db.jokeExists(setup, punchline);
-
             if (exists) {
                 return res.status(409).json({
                     error: "Joke already exists",
@@ -274,8 +271,16 @@ app.post("/submit", async (req, res) => {
                     joke: { setup, punchline },
                 });
             }
-
             await db.ensureTypeExists(type);
+        } else {
+            const exists = await checkDuplicateViaJokeService(setup, punchline);
+            if (exists) {
+                return res.status(409).json({
+                    error: "Joke already exists",
+                    message: "This joke already exists in the database.",
+                    joke: { setup, punchline },
+                });
+            }
         }
 
         const payload = {
@@ -291,7 +296,8 @@ app.post("/submit", async (req, res) => {
             { persistent: true }
         );
 
-        mergeTypes([type]);
+        // Do NOT mergeTypes here — types only appear after ETL processes
+        // the joke and publishes a type_update event
 
         return res.status(201).json({
             message: "Joke submitted successfully",
@@ -300,10 +306,7 @@ app.post("/submit", async (req, res) => {
         });
     } catch (err) {
         console.error("❌ Submit failed:", err.message);
-        return res.status(500).json({
-            error: "Failed to submit joke",
-            details: err.message,
-        });
+        return res.status(500).json({ error: "Failed to submit joke", details: err.message });
     }
 });
 
