@@ -15,7 +15,7 @@ resource "azurerm_network_security_group" "nsg_vm1" {
     source_address_prefix      = "VirtualNetwork"
     destination_address_prefix = "*"
     source_port_range          = "*"
-    destination_port_ranges    = ["22", "3000", "3300", "3306", "27017"]
+    destination_port_ranges    = ["22", "3000", "3001", "3306", "27017"]
   }
 }
 

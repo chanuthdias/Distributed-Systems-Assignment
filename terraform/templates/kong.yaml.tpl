@@ -53,3 +53,12 @@ services:
         paths:
           - /moderate-api
         strip_path: true
+
+plugins:
+  - name: rate-limiting
+    route: joke-api
+    config:
+      minute: 100
+      policy: local
+      fault_tolerant: true
+      hide_client_headers: false

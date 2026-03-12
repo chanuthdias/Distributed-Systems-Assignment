@@ -24,6 +24,8 @@ services:
     container_name: joke-service
     env_file:
       - .env
+    environment:
+      JOKE_PORT: "3000"
     depends_on:
       db:
         condition: service_healthy
@@ -36,9 +38,13 @@ services:
     container_name: etl-service
     env_file:
       - .env
+    environment:
+      ETL_PORT: "3001"
     depends_on:
       db:
         condition: service_healthy
+    ports:
+      - "3001:3001"
     restart: unless-stopped
 
 volumes:

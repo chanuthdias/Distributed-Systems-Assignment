@@ -125,3 +125,53 @@ variable "letsencrypt_email" {
   description = "Email address for Let's Encrypt when domain_name is set"
   default     = ""
 }
+
+# ----------------------------
+# OIDC variables for moderate service
+# ----------------------------
+variable "oidc_enabled" {
+  type        = string
+  description = "Enable OIDC authentication on moderate service"
+  default     = "false"
+}
+
+variable "oidc_secret" {
+  type        = string
+  description = "Session secret for express-openid-connect"
+  sensitive   = true
+  default     = "super_random_secret_string_123456789"
+}
+
+variable "oidc_issuer_base_url" {
+  type        = string
+  description = "OIDC issuer URL (e.g. https://accounts.google.com)"
+  default     = "https://accounts.google.com"
+}
+
+variable "oidc_client_id" {
+  type        = string
+  description = "OIDC client ID"
+  default     = ""
+}
+
+variable "oidc_client_secret" {
+  type        = string
+  description = "OIDC client secret"
+  sensitive   = true
+  default     = ""
+}
+
+# ----------------------------
+# Kong TLS certificate paths
+# ----------------------------
+variable "kong_cert_path" {
+  type        = string
+  description = "Path to Kong TLS certificate file"
+  default     = "../kong/certs/kong.crt"
+}
+
+variable "kong_key_path" {
+  type        = string
+  description = "Path to Kong TLS private key file"
+  default     = "../kong/certs/kong.key"
+}

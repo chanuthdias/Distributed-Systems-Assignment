@@ -1,4 +1,4 @@
-name: Build and Push Images to ACR
+name: Build, Push and Deploy
 
 on:
   push:
@@ -62,3 +62,35 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # -----------------------------------------------------------
+  # CD: SSH into each VM via Kong jump host and pull new images
+  # -----------------------------------------------------------
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write SSH key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.KONG_PUBLIC_IP }} >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Deploy VM1 (Joke + ETL + DB)
+        run: |
+          ssh -o StrictHostKeyChecking=no -J ${{ secrets.VM_USER }}@${{ secrets.KONG_PUBLIC_IP }} \
+            ${{ secrets.VM_USER }}@${{ secrets.VM1_PRIVATE_IP }} \
+            "cd ~/app && echo '${{ secrets.ACR_PASSWORD }}' | docker login ${{ secrets.ACR_LOGIN_SERVER }} -u '${{ secrets.ACR_USERNAME }}' --password-stdin && docker compose pull && docker compose up -d"
+
+      - name: Deploy VM2 (Moderate)
+        run: |
+          ssh -o StrictHostKeyChecking=no -J ${{ secrets.VM_USER }}@${{ secrets.KONG_PUBLIC_IP }} \
+            ${{ secrets.VM_USER }}@${{ secrets.VM2_PRIVATE_IP }} \
+            "cd ~/app && echo '${{ secrets.ACR_PASSWORD }}' | docker login ${{ secrets.ACR_LOGIN_SERVER }} -u '${{ secrets.ACR_USERNAME }}' --password-stdin && docker compose pull && docker compose up -d"
+
+      - name: Deploy VM3 (Submit)
+        run: |
+          ssh -o StrictHostKeyChecking=no -J ${{ secrets.VM_USER }}@${{ secrets.KONG_PUBLIC_IP }} \
+            ${{ secrets.VM_USER }}@${{ secrets.VM3_PRIVATE_IP }} \
+            "cd ~/app && echo '${{ secrets.ACR_PASSWORD }}' | docker login ${{ secrets.ACR_LOGIN_SERVER }} -u '${{ secrets.ACR_USERNAME }}' --password-stdin && docker compose pull && docker compose up -d"
