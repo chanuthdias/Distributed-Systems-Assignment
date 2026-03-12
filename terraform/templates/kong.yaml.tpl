@@ -6,28 +6,50 @@ services:
     url: ${joke_upstream}
     routes:
       - name: joke-ui
-        paths: ["/joke"]
+        paths:
+          - /joke
         strip_path: true
       - name: joke-api
-        paths: ["/joke-api"]
+        paths:
+          - /joke-api
         strip_path: true
 
   - name: submit-service
     url: ${submit_upstream}
     routes:
       - name: submit-ui
-        paths: ["/submit"]
+        paths:
+          - /submit
         strip_path: true
       - name: submit-api
-        paths: ["/submit-api"]
+        paths:
+          - /submit-api
+        strip_path: true
+
+  - name: submit-doc-service
+    url: ${submit_upstream}/doc
+    routes:
+      - name: submit-doc
+        paths:
+          - /submit/doc
+        strip_path: true
+      - name: submit-docs
+        paths:
+          - /docs
+        strip_path: true
+      - name: submit-doc-root
+        paths:
+          - /doc
         strip_path: true
 
   - name: moderate-service
     url: ${moderate_upstream}
     routes:
       - name: moderate-ui
-        paths: ["/moderate"]
+        paths:
+          - /moderate
         strip_path: true
       - name: moderate-api
-        paths: ["/moderate-api"]
+        paths:
+          - /moderate-api
         strip_path: true

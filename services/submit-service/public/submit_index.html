@@ -396,7 +396,11 @@
     </main>
 
     <script>
-        const apiBase = location.pathname.startsWith("/submit") ? "/submit-api" : "";
+        const apiBase = (() => {
+            const p = location.pathname.replace(/\/+$/, "");
+            if (p === "/submit" || p.startsWith("/submit/")) return "/submit-api";
+            return "";
+        })();
         const statusEl = document.getElementById("status");
         const out = document.getElementById("out");
         const typesHintBox = document.getElementById("typesHintBox");
@@ -417,8 +421,9 @@
                     typeSelect.appendChild(option);
                 });
 
+                const source = data.source || "unknown";
                 typesHintBox.textContent = types.length
-                    ? `Existing types: ${types.join(", ")}`
+                    ? `Existing types (via ${source}): ${types.join(", ")}`
                     : "No types found yet.";
             } catch (err) {
                 typesHintBox.textContent = "Could not load joke types.";

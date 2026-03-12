@@ -17,3 +17,8 @@ output "private_ips" {
     vm5_kong       = local.ip_vm5_kong
   }
 }
+
+output "kong_fqdn" {
+  value       = azurerm_public_ip.kong_pip.fqdn
+  description = "Azure DNS name of the Kong VM"
+}

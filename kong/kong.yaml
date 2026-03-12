@@ -53,3 +53,13 @@ services:
         paths:
           - /moderate-api
         strip_path: true
+
+# FIX: Add rate limiting plugin on joke API route
+plugins:
+  - name: rate-limiting
+    route: joke-api
+    config:
+      minute: 10
+      policy: local
+      fault_tolerant: true
+      hide_client_headers: false

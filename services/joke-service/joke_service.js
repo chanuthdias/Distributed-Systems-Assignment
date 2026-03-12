@@ -16,15 +16,26 @@ app.get("/", (req, res) => {
     res.sendFile(path.join(__dirname, "public", "joke_index.html"));
 });
 
+/* Retry DB connection until it succeeds */
 async function initializeDatabase() {
-    try {
-        await db.initDB();
-        isDbConnected = true;
-        console.log("✅ Database connected");
-    } catch (error) {
-        console.error("❌ Database connection failed:", error.message);
-        isDbConnected = false;
+    const MAX_RETRIES = 30;
+    const RETRY_INTERVAL = 3000;
+
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+        try {
+            await db.initDB();
+            isDbConnected = true;
+            console.log(`✅ Database connected (attempt ${attempt})`);
+            return;
+        } catch (error) {
+            console.error(`❌ Database connection attempt ${attempt}/${MAX_RETRIES} failed: ${error.message}`);
+            isDbConnected = false;
+            if (attempt < MAX_RETRIES) {
+                await new Promise(r => setTimeout(r, RETRY_INTERVAL));
+            }
+        }
     }
+    console.error("❌ All database connection attempts exhausted. /types and /joke will return 503 until DB is available.");
 }
 
 app.get("/health", (req, res) => {
@@ -35,25 +46,37 @@ app.get("/health", (req, res) => {
     });
 });
 
-app.get("/types", async (req, res) => {
+/* Helper: try to reconnect if DB is down, then run the handler */
+async function withDb(res, handler) {
     if (!isDbConnected) {
-        return res.status(503).json({ error: "Database unavailable" });
+        // One quick reconnect attempt before giving up
+        try {
+            await db.initDB();
+            isDbConnected = true;
+            console.log("✅ Database reconnected on request");
+        } catch {
+            return res.status(503).json({ error: "Database unavailable" });
+        }
     }
 
     try {
-        const types = await db.getTypes();
-        return res.json({ types });
+        return await handler();
     } catch (err) {
-        console.error("Error fetching types:", err.message);
+        // If the query itself failed, the connection may have dropped
+        console.error("Database query error:", err.message);
+        isDbConnected = false;
         return res.status(500).json({ error: "Database error" });
     }
+}
+
+app.get("/types", async (req, res) => {
+    return withDb(res, async () => {
+        const types = await db.getTypes();
+        return res.json({ types });
+    });
 });
 
 app.get("/joke/:type", async (req, res) => {
-    if (!isDbConnected) {
-        return res.status(503).json({ error: "Database unavailable" });
-    }
-
     const type = String(req.params.type || "").trim();
     let count = parseInt(req.query.count || "1", 10);
 
@@ -64,17 +87,14 @@ app.get("/joke/:type", async (req, res) => {
         return res.status(400).json({ error: "Type is required" });
     }
 
-    try {
+    return withDb(res, async () => {
         const jokes = await db.getRandomJokes(type, count);
         return res.json({
             type,
             count: jokes.length,
             jokes,
         });
-    } catch (err) {
-        console.error("Error fetching jokes:", err.message);
-        return res.status(500).json({ error: "Database error" });
-    }
+    });
 });
 
 initializeDatabase();

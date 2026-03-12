@@ -103,8 +103,13 @@ services:
       SUBMIT_QUEUE: ${SUBMIT_QUEUE}
       TYPE_UPDATE_EXCHANGE: ${TYPE_UPDATE_EXCHANGE}
       SUB_TYPE_UPDATE_QUEUE: ${SUB_TYPE_UPDATE_QUEUE}
+      # FIX: Add joke service URL for HTTP type fetching
+      JOKE_SERVICE_URL: http://joke-service:${JOKE_PORT}
     ports:
       - "${SUBMIT_HOST_PORT}:${SUBMIT_PORT}"
+    # FIX: Add cache volume for types file persistence
+    volumes:
+      - submit-cache:/app/cache
     networks:
       - app-net
     depends_on:
@@ -134,6 +139,9 @@ services:
       OIDC_COOKIE_SECURE: ${OIDC_COOKIE_SECURE}
     ports:
       - "${MODERATE_HOST_PORT}:${MODERATE_PORT}"
+    # FIX: Add cache volume for types file persistence
+    volumes:
+      - moderate-cache:/app/cache
     networks:
       - app-net
     depends_on:
@@ -198,9 +206,12 @@ services:
       - moderate-service
     restart: unless-stopped
 
+# FIX: Add cache volumes for submit and moderate services
 volumes:
   db-data:
   mongo-data:
+  submit-cache:
+  moderate-cache:
 
 networks:
   app-net:

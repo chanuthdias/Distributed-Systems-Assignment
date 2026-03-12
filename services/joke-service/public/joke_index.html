@@ -306,6 +306,13 @@
             color: #d0d0d0;
             line-height: 1.7;
             font-size: 15px;
+            /* Hidden by default, revealed after 3 seconds */
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+
+        .punch.visible {
+            opacity: 1;
         }
 
         @media (max-width: 900px) {
@@ -405,30 +412,70 @@
     </main>
 
     <script>
-        const apiBase = location.pathname.startsWith("/joke") ? "/joke-api" : "";
+        /*
+         * Detect whether we are behind Kong or accessing the service directly.
+         * Behind Kong: page served at /joke  → API lives at /joke-api
+         * Direct access on port 4000: page at /  → API at same origin
+         */
+        const apiBase = (() => {
+            const p = location.pathname.replace(/\/+$/, "");
+            if (p === "/joke" || p.startsWith("/joke/")) return "/joke-api";
+            return "";
+        })();
+
+        console.log("[joke-ui] apiBase =", apiBase, "| pathname =", location.pathname);
+
         const typeSelect = document.getElementById("typeSelect");
         const out = document.getElementById("out");
         const statusEl = document.getElementById("status");
+        let jokeRenderId = 0;
 
         async function loadTypes() {
-            statusEl.textContent = "Loading types...";
-            out.innerHTML = `<div class="empty">No jokes loaded yet.</div>`;
+            const previousValue = typeSelect.value;
 
-            const res = await fetch(`${apiBase}/types`, { cache: "no-store" });
-            const data = await res.json();
+            try {
+                const res = await fetch(`${apiBase}/types`, { cache: "no-store" });
 
-            const types = Array.isArray(data.types) ? data.types : [];
-            if (!types.length) {
-                typeSelect.innerHTML = `<option value="">No types available</option>`;
-                statusEl.textContent = "No types found.";
-                return;
+                /* If the response isn't JSON, don't touch the dropdown */
+                const ct = res.headers.get("content-type") || "";
+                if (!ct.includes("json")) {
+                    console.warn("[joke-ui] /types returned non-JSON:", ct, "url:", res.url);
+                    return false;
+                }
+
+                const data = await res.json();
+                const types = Array.isArray(data.types) ? data.types : [];
+
+                if (!types.length) return false;
+
+                typeSelect.innerHTML = `<option value="any">any (all types)</option>` +
+                    types.map(t => `<option value="${t}">${t}</option>`).join("");
+
+                /* Restore previous selection if it still exists */
+                if (previousValue) {
+                    const exists = Array.from(typeSelect.options).some(o => o.value === previousValue);
+                    if (exists) typeSelect.value = previousValue;
+                }
+
+                statusEl.textContent = "Ready.";
+                return true;
+            } catch (err) {
+                console.error("[joke-ui] loadTypes error:", err.message);
+                return false;
             }
+        }
 
-            typeSelect.innerHTML = types
-                .map(t => `<option value="${t}">${t}</option>`)
-                .join("");
-
-            statusEl.textContent = "Ready.";
+        /* Retry initial load — covers DB startup delay */
+        async function initialLoad() {
+            statusEl.textContent = "Loading types...";
+            for (let i = 1; i <= 10; i++) {
+                const ok = await loadTypes();
+                if (ok) return;
+                statusEl.textContent = `Waiting for database... (attempt ${i}/10)`;
+                await new Promise(r => setTimeout(r, 2000));
+            }
+            typeSelect.innerHTML = `<option value="">No types available</option>`;
+            statusEl.textContent = "Could not load types. Is the database running?";
         }
 
         async function loadJokes() {
@@ -443,40 +490,84 @@
                 return;
             }
 
-            const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`, { cache: "no-store" });
-            const data = await res.json();
+            try {
+                const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`, { cache: "no-store" });
 
-            if (!res.ok) {
-                out.innerHTML = `<div class="empty">${data.error || "Failed to load jokes."}</div>`;
+                /* Handle rate limiting (429) with countdown */
+                if (res.status === 429) {
+                    const retryAfter = parseInt(res.headers.get("Retry-After") || "60", 10);
+                    out.innerHTML = `<div class="empty">Rate limit reached. Please wait...</div>`;
+                    startCountdown(retryAfter);
+                    return;
+                }
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    out.innerHTML = `<div class="empty">${data.error || "Failed to load jokes."}</div>`;
+                    statusEl.textContent = "Request failed.";
+                    return;
+                }
+
+                jokeRenderId++;
+                const rid = jokeRenderId;
+
+                (data.jokes || []).forEach((j, i) => {
+                    const uid = `punch-${rid}-${i}`;
+                    const div = document.createElement("div");
+                    div.className = "joke";
+                    div.innerHTML = `
+                        <div class="joke-top">
+                            <span class="joke-badge">${j.type || type || "joke"}</span>
+                        </div>
+                        <div class="setup">${j.setup}</div>
+                        <div class="punch" id="${uid}">${j.punchline}</div>
+                    `;
+                    out.appendChild(div);
+
+                    setTimeout(() => {
+                        const el = document.getElementById(uid);
+                        if (el) el.classList.add("visible");
+                    }, 3000);
+                });
+
+                if (!(data.jokes || []).length) {
+                    out.innerHTML = `<div class="empty">No jokes were returned for this request.</div>`;
+                }
+
+                statusEl.textContent = `Done. (${(data.jokes || []).length} joke(s))`;
+            } catch (err) {
+                out.innerHTML = `<div class="empty">Request failed: ${err.message}</div>`;
                 statusEl.textContent = "Request failed.";
-                return;
             }
+        }
 
-            (data.jokes || []).forEach(j => {
-                const div = document.createElement("div");
-                div.className = "joke";
-                div.innerHTML = `
-                    <div class="joke-top">
-                        <span class="joke-badge">${j.type || type || "joke"}</span>
-                    </div>
-                    <div class="setup">${j.setup}</div>
-                    <div class="punch">${j.punchline}</div>
-                `;
-                out.appendChild(div);
-            });
-
-            if (!(data.jokes || []).length) {
-                out.innerHTML = `<div class="empty">No jokes were returned for this request.</div>`;
-            }
-
-            statusEl.textContent = `Done. (${(data.jokes || []).length} joke(s))`;
+        /* Countdown timer for rate limit */
+        let countdownTimer = null;
+        function startCountdown(seconds) {
+            if (countdownTimer) clearInterval(countdownTimer);
+            let remaining = seconds;
+            statusEl.textContent = `Rate limited — try again in ${remaining}s`;
+            countdownTimer = setInterval(() => {
+                remaining--;
+                if (remaining <= 0) {
+                    clearInterval(countdownTimer);
+                    countdownTimer = null;
+                    statusEl.textContent = "Ready. You can request jokes again.";
+                    out.innerHTML = `<div class="empty">Rate limit cleared. Click "Get jokes" to continue.</div>`;
+                } else {
+                    statusEl.textContent = `Rate limited — try again in ${remaining}s`;
+                }
+            }, 1000);
         }
 
         document.getElementById("btn").addEventListener("click", loadJokes);
-        loadTypes().catch(err => {
-            statusEl.textContent = "Failed to load types: " + err.message;
-            typeSelect.innerHTML = `<option value="">Error loading types</option>`;
-        });
+
+        /* Refresh types when dropdown is focused (requirement: update on interaction) */
+        typeSelect.addEventListener("focus", () => { loadTypes(); });
+
+        /* Start */
+        initialLoad();
     </script>
 </body>
 

@@ -59,6 +59,40 @@ function mergeTypes(newTypes) {
 }
 
 // ==============================
+// FIX: Fetch types from joke microservice via HTTP
+// ==============================
+const JOKE_SERVICE_URL = process.env.JOKE_SERVICE_URL || "http://joke-service:3000";
+
+async function fetchTypesFromJokeService() {
+    try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+
+        const res = await fetch(`${JOKE_SERVICE_URL}/types`, {
+            signal: controller.signal,
+            headers: { "Accept": "application/json" },
+        });
+
+        clearTimeout(timeout);
+
+        if (!res.ok) throw new Error(`Joke service returned ${res.status}`);
+
+        const data = await res.json();
+        const types = Array.isArray(data.types) ? data.types : [];
+
+        if (types.length > 0) {
+            mergeTypes(types);
+            console.log(`✅ Types synced from joke service (${types.length} types)`);
+        }
+
+        return types;
+    } catch (err) {
+        console.log(`⚠️ Could not reach joke service: ${err.message}. Using cache.`);
+        return null;
+    }
+}
+
+// ==============================
 // RabbitMQ config
 // ==============================
 const RABBIT_HOST = process.env.RABBITMQ_HOST || "rabbitmq";
@@ -177,10 +211,24 @@ app.get("/health", (req, res) => {
     });
 });
 
+/* FIX: /types now fetches from joke service first, falls back to cache */
 app.get("/types", async (req, res) => {
     try {
+        // Try to fetch types from joke microservice via HTTP
+        const jokeTypes = await fetchTypesFromJokeService();
+
+        if (jokeTypes !== null) {
+            // Successfully fetched from joke service - cache is already updated
+            return res.json({
+                types: readTypesFromFile(),
+                source: "joke-service",
+            });
+        }
+
+        // Joke service unreachable - fall back to file cache
+        // Also try local DB if available
         if (isDbConnected) {
-            const dbTypes = await db.getTypes();
+            const dbTypes = await db.getTypes().catch(() => []);
             if (Array.isArray(dbTypes) && dbTypes.length) {
                 mergeTypes(dbTypes);
             }
@@ -188,7 +236,7 @@ app.get("/types", async (req, res) => {
 
         return res.json({
             types: readTypesFromFile(),
-            source: isDbConnected ? "database+cache" : "cache",
+            source: "cache",
         });
     } catch (err) {
         return res.status(500).json({

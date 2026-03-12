@@ -37,7 +37,7 @@ write_files:
       #!/usr/bin/env bash
       set -euo pipefail
 
-      for i in $(seq 1 30); do
+      for i in $(seq 1 60); do
         if docker info >/dev/null 2>&1; then
           break
         fi
@@ -45,14 +45,39 @@ write_files:
       done
 
       mkdir -p ${kong_dir}/certs
+
       if [ ! -f ${kong_dir}/certs/kong.crt ] || [ ! -f ${kong_dir}/certs/kong.key ]; then
-        openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
+        cat > ${kong_dir}/certs/openssl-kong.cnf <<EOF
+        [req]
+        distinguished_name = req_distinguished_name
+        x509_extensions = v3_req
+        prompt = no
+
+        [req_distinguished_name]
+        CN = ${kong_public_hostname}
+
+        [v3_req]
+        keyUsage = keyEncipherment, dataEncipherment
+        extendedKeyUsage = serverAuth
+        subjectAltName = @alt_names
+
+        [alt_names]
+        DNS.1 = ${kong_public_hostname}
+        EOF
+
+        openssl req -x509 -nodes -days 365 -newkey rsa:4096 \
           -keyout ${kong_dir}/certs/kong.key \
           -out ${kong_dir}/certs/kong.crt \
-          -subj "/CN=${kong_public_hostname}"
+          -config ${kong_dir}/certs/openssl-kong.cnf \
+          -extensions v3_req
       fi
 
+      chmod 644 ${kong_dir}/certs/kong.crt
+      chmod 644 ${kong_dir}/certs/kong.key
+      chown root:root ${kong_dir}/certs/kong.crt ${kong_dir}/certs/kong.key
+
       cd ${kong_dir}
+      docker compose pull
       docker compose up -d
 
   - path: /usr/local/bin/kong-stack-stop.sh
@@ -77,8 +102,6 @@ write_files:
       WorkingDirectory=${kong_dir}
       ExecStart=/usr/local/bin/kong-stack-start.sh
       ExecStop=/usr/local/bin/kong-stack-stop.sh
-      Restart=on-failure
-      RestartSec=20
       TimeoutStartSec=0
 
       [Install]
@@ -92,4 +115,3 @@ runcmd:
   - systemctl daemon-reload
   - systemctl enable kong-compose.service
   - systemctl start kong-compose.service
-  - sh /usr/local/bin/kong-stack-start.sh

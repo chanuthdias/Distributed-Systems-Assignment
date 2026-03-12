@@ -59,20 +59,37 @@ async function getTypes() {
 async function getRandomJokes(type, count = 1) {
     const cleanType = String(type || "").trim();
     const safeCount = Number.isInteger(count) ? count : parseInt(count || "1", 10);
+    const limit = Math.max(1, Math.min(20, safeCount || 1));
+
+    /* FIX: Support "any" type - select random jokes from ALL types */
+    const isAny = cleanType.toLowerCase() === "any";
 
     if (dbType === "mysql") {
-        const [rows] = await mysqlPool.query(
-            "SELECT setup, punchline, type FROM jokes WHERE type = ? ORDER BY RAND() LIMIT ?",
-            [cleanType, Math.max(1, Math.min(20, safeCount || 1))]
-        );
-        return rows;
+        if (isAny) {
+            const [rows] = await mysqlPool.query(
+                "SELECT setup, punchline, type FROM jokes ORDER BY RAND() LIMIT ?",
+                [limit]
+            );
+            return rows;
+        } else {
+            const [rows] = await mysqlPool.query(
+                "SELECT setup, punchline, type FROM jokes WHERE type = ? ORDER BY RAND() LIMIT ?",
+                [cleanType, limit]
+            );
+            return rows;
+        }
     } else {
+        const pipeline = [];
+
+        if (!isAny) {
+            pipeline.push({ $match: { type: cleanType } });
+        }
+
+        pipeline.push({ $sample: { size: limit } });
+
         const docs = await mongoDb
             .collection("jokes")
-            .aggregate([
-                { $match: { type: cleanType } },
-                { $sample: { size: Math.max(1, Math.min(20, safeCount || 1)) } }
-            ])
+            .aggregate(pipeline)
             .toArray();
 
         return docs.map((d) => ({
