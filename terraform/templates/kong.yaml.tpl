@@ -27,19 +27,15 @@ services:
         strip_path: true
 
   - name: submit-doc-service
-    url: ${submit_upstream}/doc
+    url: ${submit_upstream}/docs
     routes:
-      - name: submit-doc
-        paths:
-          - /submit/doc
-        strip_path: true
       - name: submit-docs
         paths:
-          - /docs
+          - /submit/docs
         strip_path: true
-      - name: submit-doc-root
+      - name: submit-docs-root
         paths:
-          - /doc
+          - /docs
         strip_path: true
 
   - name: moderate-service

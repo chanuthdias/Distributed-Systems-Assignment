@@ -81,7 +81,6 @@ app.get("/joke/:type", async (req, res) => {
     let count = parseInt(req.query.count || "1", 10);
 
     if (Number.isNaN(count) || count < 1) count = 1;
-    if (count > 20) count = 20;
 
     if (!type) {
         return res.status(400).json({ error: "Type is required" });

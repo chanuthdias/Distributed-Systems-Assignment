@@ -311,7 +311,7 @@ app.post("/submit", async (req, res) => {
 });
 
 // Swagger route
-app.use("/doc", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Start app
 (async () => {

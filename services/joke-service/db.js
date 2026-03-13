@@ -59,7 +59,7 @@ async function getTypes() {
 async function getRandomJokes(type, count = 1) {
     const cleanType = String(type || "").trim();
     const safeCount = Number.isInteger(count) ? count : parseInt(count || "1", 10);
-    const limit = Math.max(1, Math.min(20, safeCount || 1));
+    const limit = Math.max(1, safeCount || 1);
 
     /* FIX: Support "any" type - select random jokes from ALL types */
     const isAny = cleanType.toLowerCase() === "any";
