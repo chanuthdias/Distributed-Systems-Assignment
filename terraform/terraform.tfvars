@@ -5,6 +5,7 @@ acr_username            = "jokeopt4acr12345"
 acr_password            = "A2hjlA45w84mA2aGMKfNzcry703gtNnVS7ms6244oEWnSSr9H4JBJQQJ99CCACGhslBEqg7NAAACAZCR8NM6"
 db_password             = "Chanuth_MySql"
 domain_name             = "jokeapp.centralindia.cloudapp.azure.com"
+letsencrypt_email       = "s.chanuthddias@gmail.com"
 
 # OIDC - set to true and fill in for production
 oidc_enabled         = "true"

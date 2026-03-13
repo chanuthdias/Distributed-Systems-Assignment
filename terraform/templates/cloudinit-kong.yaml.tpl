@@ -10,6 +10,7 @@ package_update: true
 packages:
   - ca-certificates
   - curl
+  - certbot
   - docker-ce
   - docker-ce-cli
   - docker-buildx-plugin
@@ -52,6 +53,25 @@ write_files:
         fi
         sleep 5
       done
+
+      # Try Let's Encrypt if domain is set
+      DOMAIN="${kong_public_hostname}"
+      LE_EMAIL="${letsencrypt_email}"
+
+      if [ -n "$DOMAIN" ] && [ -n "$LE_EMAIL" ] && [ "$DOMAIN" != "" ]; then
+        echo "Attempting Let's Encrypt cert for $DOMAIN..."
+        certbot certonly --standalone -d "$DOMAIN" \
+          --non-interactive --agree-tos -m "$LE_EMAIL" \
+          --preferred-challenges http 2>&1 || true
+
+        if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+          cp /etc/letsencrypt/live/$DOMAIN/fullchain.pem ${kong_dir}/certs/kong.crt
+          cp /etc/letsencrypt/live/$DOMAIN/privkey.pem ${kong_dir}/certs/kong.key
+          echo "Let's Encrypt cert installed."
+        else
+          echo "Let's Encrypt failed, using embedded self-signed cert."
+        fi
+      fi
 
       chmod 644 ${kong_dir}/certs/kong.crt
       chmod 644 ${kong_dir}/certs/kong.key

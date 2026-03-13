@@ -7,12 +7,12 @@ module.exports = {
     },
     servers: [
         {
-            url: "http://localhost/submit-api",
-            description: "Kong Gateway Route",
+            url: "/submit-api",
+            description: "Via Kong Gateway",
         },
         {
-            url: "http://localhost:3200",
-            description: "Direct Submit Service",
+            url: "/",
+            description: "Direct Access",
         }
     ],
 };

@@ -341,7 +341,9 @@ resource "azurerm_linux_virtual_machine" "vm5" {
   }
 
   custom_data = base64encode(templatefile("${path.module}/templates/cloudinit-kong.yaml.tpl", {
-    kong_dir = var.kong_dir
+    kong_dir             = var.kong_dir
+    kong_public_hostname = var.domain_name != "" ? var.domain_name : azurerm_public_ip.kong_pip.ip_address
+    letsencrypt_email    = var.letsencrypt_email
 
     kong_crt_b64 = base64encode(file(var.kong_cert_path))
     kong_key_b64 = base64encode(file(var.kong_key_path))
