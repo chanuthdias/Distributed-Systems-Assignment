@@ -6,7 +6,6 @@ const path = require("path");
 const cors = require("cors");
 const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./swagger/swagger");
-const db = require("./db");
 
 const app = express();
 app.use(cors());
@@ -16,7 +15,7 @@ app.use(express.static("public"));
 const PORT = process.env.SUBMIT_PORT || 3200;
 
 // ==============================
-// Types cache file
+// Types cache file (updated via ECST type_update events only)
 // ==============================
 const CACHE_DIR = process.env.CACHE_DIR || "/app/cache";
 const TYPES_FILE = path.join(CACHE_DIR, "types.json");
@@ -57,66 +56,6 @@ function mergeTypes(newTypes) {
 }
 
 // ==============================
-// Fetch types from joke microservice via HTTP
-// ==============================
-const JOKE_SERVICE_URL = process.env.JOKE_SERVICE_URL || "http://joke-service:3000";
-
-async function fetchTypesFromJokeService() {
-    try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
-
-        const res = await fetch(`${JOKE_SERVICE_URL}/types`, {
-            signal: controller.signal,
-            headers: { "Accept": "application/json" },
-        });
-
-        clearTimeout(timeout);
-        if (!res.ok) throw new Error(`Joke service returned ${res.status}`);
-
-        const data = await res.json();
-        const types = Array.isArray(data.types) ? data.types : [];
-
-        if (types.length > 0) {
-            mergeTypes(types);
-            console.log(`✅ Types synced from joke service (${types.length} types)`);
-        }
-
-        return types;
-    } catch (err) {
-        console.log(`⚠️ Could not reach joke service: ${err.message}. Using cache.`);
-        return null;
-    }
-}
-
-// ==============================
-// Check duplicate via joke service HTTP
-// ==============================
-async function checkDuplicateViaJokeService(setup, punchline, type) {
-    try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
-
-        const res = await fetch(`${JOKE_SERVICE_URL}/joke/any?count=20`, {
-            signal: controller.signal,
-            headers: { "Accept": "application/json" },
-        });
-
-        clearTimeout(timeout);
-        if (!res.ok) return false;
-
-        const data = await res.json();
-        const jokes = Array.isArray(data.jokes) ? data.jokes : [];
-
-        return jokes.some(
-            (j) => j.setup === setup && j.punchline === punchline && j.type === type
-        );
-    } catch {
-        return false;
-    }
-}
-
-// ==============================
 // RabbitMQ config
 // ==============================
 const RABBIT_HOST = process.env.RABBITMQ_HOST || "rabbitmq";
@@ -134,24 +73,6 @@ const SUB_TYPE_UPDATE_QUEUE = process.env.SUB_TYPE_UPDATE_QUEUE || "sub_type_upd
 let connection = null;
 let channel = null;
 let isRabbitConnected = false;
-let isDbConnected = false;
-
-async function initializeDatabase() {
-    try {
-        await db.initDB();
-        isDbConnected = true;
-
-        const dbTypes = await db.getTypes().catch(() => []);
-        if (Array.isArray(dbTypes) && dbTypes.length) {
-            mergeTypes(dbTypes);
-        }
-
-        console.log("✅ Submit service DB initialized");
-    } catch (err) {
-        isDbConnected = false;
-        console.log("ℹ️ No local DB — duplicate check will use joke service HTTP");
-    }
-}
 
 async function connectRabbitOnce() {
     connection = await amqp.connect({
@@ -170,6 +91,7 @@ async function connectRabbitOnce() {
     await channel.assertQueue(SUBMIT_QUEUE, { durable: true });
     await channel.assertExchange(TYPE_UPDATE_EXCHANGE, "fanout", { durable: true });
 
+    // Subscribe to type_update events (ECST pattern)
     const q = await channel.assertQueue(SUB_TYPE_UPDATE_QUEUE, { durable: true });
     await channel.bindQueue(q.queue, TYPE_UPDATE_EXCHANGE, "");
 
@@ -181,6 +103,7 @@ async function connectRabbitOnce() {
                 const payload = JSON.parse(msg.content.toString());
                 if (payload?.type) mergeTypes([payload.type]);
                 if (Array.isArray(payload?.types)) mergeTypes(payload.types);
+                console.log("📥 Type update received, cache refreshed");
             } catch (err) {
                 console.error("❌ Failed to process type update:", err.message);
             } finally {
@@ -220,34 +143,12 @@ app.get("/health", (req, res) => {
         service: "submit-service",
         status: "running",
         rabbitmq: isRabbitConnected ? "connected" : "disconnected",
-        database: isDbConnected ? "connected" : "disconnected",
     });
 });
 
-app.get("/types", async (req, res) => {
-    try {
-        // In Option 4, types are kept in sync via ECST type_update events.
-        // Only fall back to joke service HTTP if cache is empty (initial boot).
-        let types = readTypesFromFile();
-
-        if (types.length === 0) {
-            // Cache is empty — try to seed from joke service
-            const jokeTypes = await fetchTypesFromJokeService();
-            if (jokeTypes !== null) {
-                types = readTypesFromFile();
-            } else if (isDbConnected) {
-                const dbTypes = await db.getTypes().catch(() => []);
-                if (Array.isArray(dbTypes) && dbTypes.length) {
-                    mergeTypes(dbTypes);
-                    types = readTypesFromFile();
-                }
-            }
-        }
-
-        return res.json({ types, source: types.length ? "cache" : "empty" });
-    } catch (err) {
-        return res.status(500).json({ error: "Failed to load joke types", details: err.message });
-    }
+// Types come from local file cache only — kept in sync via ECST type_update events
+app.get("/types", (req, res) => {
+    return res.json({ types: readTypesFromFile(), source: "cache" });
 });
 
 app.post("/submit", async (req, res) => {
@@ -268,28 +169,6 @@ app.post("/submit", async (req, res) => {
     }
 
     try {
-        // Duplicate check: all three fields must match (setup + punchline + type)
-        if (isDbConnected) {
-            const exists = await db.jokeExists(setup, punchline, type);
-            if (exists) {
-                return res.status(409).json({
-                    error: "Joke already exists",
-                    message: "A joke with the same setup, punchline and type already exists.",
-                    joke: { setup, punchline, type },
-                });
-            }
-            await db.ensureTypeExists(type);
-        } else {
-            const exists = await checkDuplicateViaJokeService(setup, punchline, type);
-            if (exists) {
-                return res.status(409).json({
-                    error: "Joke already exists",
-                    message: "A joke with the same setup, punchline and type already exists.",
-                    joke: { setup, punchline, type },
-                });
-            }
-        }
-
         const payload = {
             setup,
             punchline,
@@ -297,11 +176,14 @@ app.post("/submit", async (req, res) => {
             submittedAt: new Date().toISOString(),
         };
 
+        // Queue the joke for moderation — no direct DB write
         channel.sendToQueue(
             SUBMIT_QUEUE,
             Buffer.from(JSON.stringify(payload)),
             { persistent: true }
         );
+
+        // Do NOT add type to cache — only added when ETL publishes type_update event
 
         return res.status(201).json({
             message: "Joke submitted successfully",
@@ -319,7 +201,6 @@ app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Start app
 (async () => {
-    await initializeDatabase();
     rabbitReconnectLoop();
     app.listen(PORT, "0.0.0.0", () => {
         console.log(`✅ Submit service running on port ${PORT}`);

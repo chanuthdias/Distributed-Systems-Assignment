@@ -250,15 +250,6 @@ resource "azurerm_linux_virtual_machine" "vm3" {
 
     env_file_b64 = base64encode(<<-EOT
 SUBMIT_PORT=3200
-DB_TYPE=${lower(var.db_type)}
-DB_HOST=${local.ip_vm1_joke_stack}
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=${var.db_password}
-DB_NAME=jokedb
-MONGO_HOST=${local.ip_vm1_joke_stack}
-MONGO_PORT=27017
-MONGO_DATABASE=jokedb
 RABBITMQ_HOST=${local.ip_vm4_rabbit}
 RABBITMQ_PORT=5672
 RABBITMQ_USER=guest
@@ -266,7 +257,6 @@ RABBITMQ_PASSWORD=guest
 SUBMIT_QUEUE=submit_queue
 TYPE_UPDATE_EXCHANGE=type_update_exchange
 SUB_TYPE_UPDATE_QUEUE=sub_type_update
-JOKE_SERVICE_URL=http://${local.ip_vm1_joke_stack}:3000
 EOT
     )
 
