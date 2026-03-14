@@ -280,7 +280,6 @@ app.post("/moderated", guard, async (req, res) => {
         );
 
         channel.ack(currentMsg);
-        mergeTypes([moderatedPayload.type]);
 
         currentMsg = null;
         currentJoke = null;

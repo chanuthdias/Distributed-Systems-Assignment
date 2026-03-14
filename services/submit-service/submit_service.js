@@ -226,18 +226,25 @@ app.get("/health", (req, res) => {
 
 app.get("/types", async (req, res) => {
     try {
-        const jokeTypes = await fetchTypesFromJokeService();
+        // In Option 4, types are kept in sync via ECST type_update events.
+        // Only fall back to joke service HTTP if cache is empty (initial boot).
+        let types = readTypesFromFile();
 
-        if (jokeTypes !== null) {
-            return res.json({ types: readTypesFromFile(), source: "joke-service" });
+        if (types.length === 0) {
+            // Cache is empty — try to seed from joke service
+            const jokeTypes = await fetchTypesFromJokeService();
+            if (jokeTypes !== null) {
+                types = readTypesFromFile();
+            } else if (isDbConnected) {
+                const dbTypes = await db.getTypes().catch(() => []);
+                if (Array.isArray(dbTypes) && dbTypes.length) {
+                    mergeTypes(dbTypes);
+                    types = readTypesFromFile();
+                }
+            }
         }
 
-        if (isDbConnected) {
-            const dbTypes = await db.getTypes().catch(() => []);
-            if (Array.isArray(dbTypes) && dbTypes.length) mergeTypes(dbTypes);
-        }
-
-        return res.json({ types: readTypesFromFile(), source: "cache" });
+        return res.json({ types, source: types.length ? "cache" : "empty" });
     } catch (err) {
         return res.status(500).json({ error: "Failed to load joke types", details: err.message });
     }
@@ -295,9 +302,6 @@ app.post("/submit", async (req, res) => {
             Buffer.from(JSON.stringify(payload)),
             { persistent: true }
         );
-
-        // Do NOT mergeTypes here — types only appear after ETL processes
-        // the joke and publishes a type_update event
 
         return res.status(201).json({
             message: "Joke submitted successfully",
