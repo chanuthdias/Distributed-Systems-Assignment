@@ -88,6 +88,35 @@ async function fetchTypesFromJokeService() {
 }
 
 // ==============================
+// Check duplicate via joke service HTTP
+// ==============================
+async function checkDuplicateViaJokeService(setup, punchline, type) {
+    try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+
+        // Fetch jokes of the same type to check for duplicates
+        const res = await fetch(`${JOKE_SERVICE_URL}/joke/${encodeURIComponent(type)}?count=100`, {
+            signal: controller.signal,
+            headers: { "Accept": "application/json" },
+        });
+
+        clearTimeout(timeout);
+        if (!res.ok) return false;
+
+        const data = await res.json();
+        const jokes = Array.isArray(data.jokes) ? data.jokes : [];
+
+        return jokes.some(
+            (j) => j.setup === setup && j.punchline === punchline && j.type === type
+        );
+    } catch {
+        // If joke service is unreachable, allow submission (ETL will handle duplicates)
+        return false;
+    }
+}
+
+// ==============================
 // RabbitMQ config
 // ==============================
 const RABBIT_HOST = process.env.RABBITMQ_HOST || "rabbitmq";
@@ -212,6 +241,16 @@ app.post("/submit", async (req, res) => {
     }
 
     try {
+        // Duplicate check via joke service HTTP — check if same setup+punchline+type exists
+        const isDuplicate = await checkDuplicateViaJokeService(setup, punchline, type);
+        if (isDuplicate) {
+            return res.status(409).json({
+                error: "Joke already exists",
+                message: "A joke with the same setup, punchline and type already exists.",
+                joke: { setup, punchline, type },
+            });
+        }
+
         const payload = {
             setup,
             punchline,
