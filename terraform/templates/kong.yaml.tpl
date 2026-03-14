@@ -54,7 +54,7 @@ plugins:
   - name: rate-limiting
     route: joke-api
     config:
-      minute: 100
+      minute: 5
       policy: local
       fault_tolerant: true
       hide_client_headers: false
