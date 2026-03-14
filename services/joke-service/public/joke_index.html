@@ -183,7 +183,7 @@
 
         .controls {
             display: grid;
-            grid-template-columns: minmax(180px, 1.2fr) auto;
+            grid-template-columns: minmax(180px, 1.2fr) minmax(120px, 0.5fr) auto;
             gap: 14px;
             align-items: end;
             margin-bottom: 22px;
@@ -390,6 +390,11 @@
                 </div>
 
                 <div class="field">
+                    <label for="count">Count</label>
+                    <input id="count" type="number" min="1" value="1" />
+                </div>
+
+                <div class="field">
                     <label for="btn">Action</label>
                     <button id="btn">Get jokes</button>
                 </div>
@@ -476,6 +481,7 @@
         async function loadJokes() {
             out.innerHTML = "";
             const type = typeSelect.value;
+            const count = Math.max(1, parseInt(document.getElementById("count").value || "1", 10));
             statusEl.textContent = "Loading jokes...";
 
             if (!type) {
@@ -485,8 +491,7 @@
             }
 
             try {
-                /* UI always requests 1 joke — the API supports count for external consumers */
-                const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=1`, { cache: "no-store" });
+                const res = await fetch(`${apiBase}/joke/${encodeURIComponent(type)}?count=${count}`, { cache: "no-store" });
 
                 /* Handle rate limiting (429) with countdown */
                 if (res.status === 429) {
