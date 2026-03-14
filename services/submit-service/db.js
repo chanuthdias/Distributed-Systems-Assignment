@@ -74,24 +74,26 @@ async function getTypes() {
     }
 }
 
-async function jokeExists(setup, punchline) {
+async function jokeExists(setup, punchline, type) {
     const cleanSetup = String(setup || "").trim();
     const cleanPunchline = String(punchline || "").trim();
+    const cleanType = String(type || "").trim();
 
-    if (!cleanSetup || !cleanPunchline) {
+    if (!cleanSetup || !cleanPunchline || !cleanType) {
         return false;
     }
 
     if (dbType === "mysql") {
         const [rows] = await mysqlPool.query(
-            "SELECT id FROM jokes WHERE setup = ? AND punchline = ? LIMIT 1",
-            [cleanSetup, cleanPunchline]
+            "SELECT id FROM jokes WHERE setup = ? AND punchline = ? AND type = ? LIMIT 1",
+            [cleanSetup, cleanPunchline, cleanType]
         );
         return rows.length > 0;
     } else {
         const joke = await mongoDb.collection("jokes").findOne({
             setup: cleanSetup,
             punchline: cleanPunchline,
+            type: cleanType,
         });
         return !!joke;
     }

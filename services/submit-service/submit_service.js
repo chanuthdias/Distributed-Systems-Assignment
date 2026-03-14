@@ -92,7 +92,7 @@ async function fetchTypesFromJokeService() {
 // ==============================
 // Check duplicate via joke service HTTP
 // ==============================
-async function checkDuplicateViaJokeService(setup, punchline) {
+async function checkDuplicateViaJokeService(setup, punchline, type) {
     try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 3000);
@@ -109,7 +109,7 @@ async function checkDuplicateViaJokeService(setup, punchline) {
         const jokes = Array.isArray(data.jokes) ? data.jokes : [];
 
         return jokes.some(
-            (j) => j.setup === setup && j.punchline === punchline
+            (j) => j.setup === setup && j.punchline === punchline && j.type === type
         );
     } catch {
         return false;
@@ -261,24 +261,24 @@ app.post("/submit", async (req, res) => {
     }
 
     try {
-        // Duplicate check: local DB first, then joke service HTTP fallback
+        // Duplicate check: all three fields must match (setup + punchline + type)
         if (isDbConnected) {
-            const exists = await db.jokeExists(setup, punchline);
+            const exists = await db.jokeExists(setup, punchline, type);
             if (exists) {
                 return res.status(409).json({
                     error: "Joke already exists",
-                    message: "This joke already exists in the database.",
-                    joke: { setup, punchline },
+                    message: "A joke with the same setup, punchline and type already exists.",
+                    joke: { setup, punchline, type },
                 });
             }
             await db.ensureTypeExists(type);
         } else {
-            const exists = await checkDuplicateViaJokeService(setup, punchline);
+            const exists = await checkDuplicateViaJokeService(setup, punchline, type);
             if (exists) {
                 return res.status(409).json({
                     error: "Joke already exists",
-                    message: "This joke already exists in the database.",
-                    joke: { setup, punchline },
+                    message: "A joke with the same setup, punchline and type already exists.",
+                    joke: { setup, punchline, type },
                 });
             }
         }
