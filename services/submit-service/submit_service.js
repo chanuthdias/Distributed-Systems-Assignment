@@ -15,7 +15,7 @@ app.use(express.static("public"));
 const PORT = process.env.SUBMIT_PORT || 3200;
 
 // ==============================
-// Types cache file (updated via ECST type_update events only)
+// Types cache file
 // ==============================
 const CACHE_DIR = process.env.CACHE_DIR || "/app/cache";
 const TYPES_FILE = path.join(CACHE_DIR, "types.json");
@@ -53,6 +53,38 @@ function mergeTypes(newTypes) {
         ].map((t) => String(t).trim()).filter(Boolean))
     ).sort();
     writeTypesToFile(merged);
+}
+
+// ==============================
+// Fetch types from joke service via HTTP (read-only)
+// ==============================
+const JOKE_SERVICE_URL = process.env.JOKE_SERVICE_URL || "http://joke-service:3000";
+
+async function fetchTypesFromJokeService() {
+    try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3000);
+
+        const res = await fetch(`${JOKE_SERVICE_URL}/types`, {
+            signal: controller.signal,
+            headers: { "Accept": "application/json" },
+        });
+
+        clearTimeout(timeout);
+        if (!res.ok) throw new Error(`Joke service returned ${res.status}`);
+
+        const data = await res.json();
+        const types = Array.isArray(data.types) ? data.types : [];
+
+        if (types.length > 0) {
+            mergeTypes(types);
+        }
+
+        return types;
+    } catch (err) {
+        console.log(`⚠️ Could not reach joke service: ${err.message}. Using cache.`);
+        return null;
+    }
 }
 
 // ==============================
@@ -146,9 +178,20 @@ app.get("/health", (req, res) => {
     });
 });
 
-// Types come from local file cache only — kept in sync via ECST type_update events
-app.get("/types", (req, res) => {
-    return res.json({ types: readTypesFromFile(), source: "cache" });
+// Types: fetch from joke service, fall back to cache if joke service is down
+app.get("/types", async (req, res) => {
+    try {
+        const jokeTypes = await fetchTypesFromJokeService();
+
+        if (jokeTypes !== null) {
+            return res.json({ types: readTypesFromFile(), source: "joke-service" });
+        }
+
+        // Joke service unreachable — return cached types
+        return res.json({ types: readTypesFromFile(), source: "cache" });
+    } catch (err) {
+        return res.status(500).json({ error: "Failed to load joke types", details: err.message });
+    }
 });
 
 app.post("/submit", async (req, res) => {
@@ -176,14 +219,15 @@ app.post("/submit", async (req, res) => {
             submittedAt: new Date().toISOString(),
         };
 
-        // Queue the joke for moderation — no direct DB write
+        // Queue the joke for moderation — no direct DB write, no duplicate check
+        // ETL handles duplicates when writing to the database
         channel.sendToQueue(
             SUBMIT_QUEUE,
             Buffer.from(JSON.stringify(payload)),
             { persistent: true }
         );
 
-        // Do NOT add type to cache — only added when ETL publishes type_update event
+        // Do NOT add type to cache — only added via ECST type_update event after ETL processes it
 
         return res.status(201).json({
             message: "Joke submitted successfully",
