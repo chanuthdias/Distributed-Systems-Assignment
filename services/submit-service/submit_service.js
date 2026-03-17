@@ -82,7 +82,7 @@ async function fetchTypesFromJokeService() {
 
         return types;
     } catch (err) {
-        console.log(`⚠️ Could not reach joke service: ${err.message}. Using cache.`);
+        console.log(`Could not reach joke service: ${err.message}. Using cache.`);
         return null;
     }
 }
@@ -164,9 +164,9 @@ async function connectRabbitOnce() {
                 const payload = JSON.parse(msg.content.toString());
                 if (payload?.type) mergeTypes([payload.type]);
                 if (Array.isArray(payload?.types)) mergeTypes(payload.types);
-                console.log("📥 Type update received, cache refreshed");
+                console.log("Type update received, cache refreshed");
             } catch (err) {
-                console.error("❌ Failed to process type update:", err.message);
+                console.error("Failed to process type update:", err.message);
             } finally {
                 channel.ack(msg);
             }
@@ -175,7 +175,7 @@ async function connectRabbitOnce() {
     );
 
     isRabbitConnected = true;
-    console.log("✅ RabbitMQ connected (submit-service)");
+    console.log("RabbitMQ connected (submit-service)");
 }
 
 async function rabbitReconnectLoop() {
@@ -185,7 +185,7 @@ async function rabbitReconnectLoop() {
                 await connectRabbitOnce();
             } catch (err) {
                 isRabbitConnected = false;
-                console.log("❌ RabbitMQ connect failed:", err.message);
+                console.log("RabbitMQ connect failed:", err.message);
             }
         }
         await new Promise((r) => setTimeout(r, 5000));
@@ -274,7 +274,7 @@ app.post("/submit", async (req, res) => {
             joke: payload,
         });
     } catch (err) {
-        console.error("❌ Submit failed:", err.message);
+        console.error("Submit failed:", err.message);
         return res.status(500).json({ error: "Failed to submit joke", details: err.message });
     }
 });
@@ -286,6 +286,6 @@ app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 (async () => {
     rabbitReconnectLoop();
     app.listen(PORT, "0.0.0.0", () => {
-        console.log(`✅ Submit service running on port ${PORT}`);
+        console.log(`Submit service running on port ${PORT}`);
     });
 })();

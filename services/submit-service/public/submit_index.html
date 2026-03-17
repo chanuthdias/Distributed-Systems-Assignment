@@ -463,16 +463,16 @@
                 out.textContent = JSON.stringify(data, null, 2);
 
                 if (res.ok) {
-                    statusEl.textContent = "Queued ✅";
+                    statusEl.textContent = "Queued";
                     document.getElementById("setup").value = "";
                     document.getElementById("punchline").value = "";
                     document.getElementById("typeSelect").value = "";
                     document.getElementById("newType").value = "";
                 } else {
-                    statusEl.textContent = "Failed ❌";
+                    statusEl.textContent = "Failed";
                 }
             } catch (err) {
-                statusEl.textContent = "Request failed ❌";
+                statusEl.textContent = "Request failed";
                 out.textContent = JSON.stringify({ error: err.message }, null, 2);
             }
         }

@@ -25,17 +25,17 @@ async function initializeDatabase() {
         try {
             await db.initDB();
             isDbConnected = true;
-            console.log(`✅ Database connected (attempt ${attempt})`);
+            console.log(`Database connected (attempt ${attempt})`);
             return;
         } catch (error) {
-            console.error(`❌ Database connection attempt ${attempt}/${MAX_RETRIES} failed: ${error.message}`);
+            console.error(`Database connection attempt ${attempt}/${MAX_RETRIES} failed: ${error.message}`);
             isDbConnected = false;
             if (attempt < MAX_RETRIES) {
                 await new Promise(r => setTimeout(r, RETRY_INTERVAL));
             }
         }
     }
-    console.error("❌ All database connection attempts exhausted. /types and /joke will return 503 until DB is available.");
+    console.error("All database connection attempts exhausted. /types and /joke will return 503 until DB is available.");
 }
 
 app.get("/health", (req, res) => {
@@ -53,7 +53,7 @@ async function withDb(res, handler) {
         try {
             await db.initDB();
             isDbConnected = true;
-            console.log("✅ Database reconnected on request");
+            console.log("Database reconnected on request");
         } catch {
             return res.status(503).json({ error: "Database unavailable" });
         }
@@ -98,5 +98,5 @@ app.get("/joke/:type", async (req, res) => {
 
 initializeDatabase();
 app.listen(PORT, "0.0.0.0", () => {
-    console.log(`✅ Joke service running on port ${PORT}`);
+    console.log(`Joke service running on port ${PORT}`);
 });

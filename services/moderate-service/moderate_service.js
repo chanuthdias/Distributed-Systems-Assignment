@@ -152,18 +152,18 @@ async function connectRabbitOnce() {
     );
 
     isRabbitConnected = true;
-    console.log("✅ RabbitMQ connected (moderate-service)");
+    console.log("RabbitMQ connected (moderate-service)");
 }
 
 async function rabbitReconnectLoop() {
     for (; ;) {
         if (!isRabbitConnected) {
             try {
-                console.log("🔁 Trying RabbitMQ connection (moderate-service)...");
+                console.log("Trying RabbitMQ connection (moderate-service)...");
                 await connectRabbitOnce();
             } catch (err) {
                 isRabbitConnected = false;
-                console.log("❌ RabbitMQ connect failed (moderate-service):", err.message);
+                console.log("RabbitMQ connect failed (moderate-service):", err.message);
             }
         }
         await new Promise((r) => setTimeout(r, 5000));
@@ -292,5 +292,5 @@ app.post("/moderated", guard, async (req, res) => {
 
 rabbitReconnectLoop();
 app.listen(PORT, "0.0.0.0", () => {
-    console.log(`✅ Moderate service running on port ${PORT}`);
+    console.log(`Moderate service running on port ${PORT}`);
 });

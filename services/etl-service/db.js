@@ -30,7 +30,7 @@ async function initDB() {
             )
         `);
 
-        console.log("✅ ETL MySQL connected");
+        console.log("ETL MySQL connected");
     } else {
         const url = `mongodb://${process.env.MONGO_HOST}:${process.env.MONGO_PORT || 27017}`;
         mongoClient = new MongoClient(url);
@@ -39,7 +39,7 @@ async function initDB() {
 
         await mongoDb.collection("types").createIndex({ name: 1 }, { unique: true });
 
-        console.log("✅ ETL MongoDB connected");
+        console.log("ETL MongoDB connected");
     }
 }
 

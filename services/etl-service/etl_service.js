@@ -26,9 +26,9 @@ async function initDB() {
     try {
         await db.initDB();
         isDbConnected = true;
-        console.log("✅ ETL database connected");
+        console.log("ETL database connected");
     } catch (err) {
-        console.error("❌ ETL database connection failed:", err.message);
+        console.error("ETL database connection failed:", err.message);
         process.exit(1);
     }
 }
@@ -43,7 +43,7 @@ async function initRabbitMQ() {
         await channel.assertExchange(TYPE_UPDATE_EXCHANGE, "fanout", { durable: true });
         channel.prefetch(1);
 
-        console.log(`👂 ETL consuming from queue: ${MODERATED_QUEUE}`);
+        console.log(`ETL consuming from queue: ${MODERATED_QUEUE}`);
 
         channel.consume(
             MODERATED_QUEUE,
@@ -52,7 +52,7 @@ async function initRabbitMQ() {
 
                 try {
                     const joke = JSON.parse(msg.content.toString());
-                    console.log(`📥 Received: ${String(joke.setup || "").substring(0, 50)}...`);
+                    console.log(`Received: ${String(joke.setup || "").substring(0, 50)}...`);
 
                     if (!isDbConnected) {
                         throw new Error("Database not connected");
@@ -60,7 +60,7 @@ async function initRabbitMQ() {
 
                     const exists = await db.checkDuplicate(joke.setup, joke.punchline);
                     if (exists) {
-                        console.log("⚠️ Duplicate joke, skipping");
+                        console.log("Duplicate joke, skipping");
                         channel.ack(msg);
                         return;
                     }
@@ -75,13 +75,13 @@ async function initRabbitMQ() {
                         { persistent: true }
                     );
 
-                    console.log(`📢 Published type update (${types.length} types)`);
+                    console.log(`Published type update (${types.length} types)`);
 
                     channel.ack(msg);
                     totalProcessed++;
-                    console.log(`✅ Processed joke #${totalProcessed}`);
+                    console.log(`Processed joke #${totalProcessed}`);
                 } catch (err) {
-                    console.error("❌ Processing error:", err.message);
+                    console.error("Processing error:", err.message);
                     channel.nack(msg, false, true);
                 }
             },
@@ -95,7 +95,7 @@ async function initRabbitMQ() {
             setTimeout(initRabbitMQ, 5000);
         });
     } catch (err) {
-        console.error("❌ RabbitMQ connection failed:", err.message);
+        console.error("RabbitMQ connection failed:", err.message);
         setTimeout(initRabbitMQ, 5000);
     }
 }
@@ -117,7 +117,7 @@ async function start() {
     await initRabbitMQ();
 
     app.listen(PORT, "0.0.0.0", () => {
-        console.log(`⚙️ ETL service running on port ${PORT}`);
+        console.log(`ETL service running on port ${PORT}`);
     });
 }
 

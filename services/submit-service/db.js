@@ -30,7 +30,7 @@ async function initDB() {
             )
         `);
 
-        console.log("✅ Submit Service MySQL connected");
+        console.log("Submit Service MySQL connected");
     } else {
         const url = `mongodb://${process.env.MONGO_HOST}:${process.env.MONGO_PORT || 27017}`;
         mongoClient = new MongoClient(url);
@@ -40,7 +40,7 @@ async function initDB() {
         await mongoDb.collection("types").createIndex({ name: 1 }, { unique: true });
         await mongoDb.collection("jokes").createIndex({ setup: 1, punchline: 1 });
 
-        console.log("✅ Submit Service MongoDB connected");
+        console.log("Submit Service MongoDB connected");
     }
 }
 

@@ -50,7 +50,6 @@ services:
           - /moderate-api
         strip_path: true
 
-# FIX: Add rate limiting plugin on joke API route
 plugins:
   - name: rate-limiting
     route: joke-api
